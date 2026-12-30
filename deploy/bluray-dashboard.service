@@ -1,0 +1,21 @@
+[Unit]
+Description=Blu-ray & Jellyfin Dashboard (Node.js + SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/bluray-dashboard
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning --max-old-space-size=128 server/index.js
+Restart=on-failure
+RestartSec=3
+
+# Minimale Ressourcen & Hardening
+MemoryMax=256M
+CPUQuota=50%
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

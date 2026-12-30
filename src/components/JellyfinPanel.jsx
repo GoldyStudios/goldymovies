@@ -1,0 +1,809 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  Search,
+  Server,
+  HardDrive,
+  FolderOpen,
+  Copy,
+  Check,
+  ExternalLink,
+  Film,
+  Tv,
+  Layers,
+  Loader2,
+  Settings,
+  Star,
+  Sparkles,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import { api } from '../api.js';
+
+const SIZE_FILTERS = [
+  { key: 'all', label: 'Alle Größen' },
+  { key: 'gt50', label: '> 50 GB' },
+  { key: 'gt20', label: '> 20 GB' },
+  { key: '10to20', label: '10–20 GB' },
+  { key: 'lt10', label: '< 10 GB' },
+];
+
+export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSettings, onNotify }) {
+  const [mode, setMode] = useState('movies'); // 'movies' | 'series'
+
+  // Movies state
+  const [query, setQuery] = useState(initialQuery);
+  const [sizeFilter, setSizeFilter] = useState('all');
+  const [qualityFilter, setQualityFilter] = useState('all');
+  const [sort, setSort] = useState('size_desc');
+  const [results, setResults] = useState([]);
+  const [summary, setSummary] = useState({
+    total: 0,
+    libraryTotal: 0,
+    totalSizeFormatted: '—',
+    filteredSizeFormatted: '—',
+    uhdCount: 0,
+  });
+
+  // Series state
+  const [seriesQuery, setSeriesQuery] = useState('');
+  const [seriesSort, setSeriesSort] = useState('size_desc');
+  const [seriesResults, setSeriesResults] = useState([]);
+  const [seriesSummary, setSeriesSummary] = useState({
+    total: 0,
+    libraryTotal: 0,
+    totalEpisodes: 0,
+    totalSizeFormatted: '—',
+    filteredSizeFormatted: '—',
+  });
+  const [expandedSeries, setExpandedSeries] = useState(() => new Set());
+  const [seriesLoaded, setSeriesLoaded] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [copiedId, setCopiedId] = useState(null);
+  const [hasSearched, setHasSearched] = useState(false);
+
+  const isConnected = Boolean(
+    jellyfinStatus?.configured && jellyfinStatus?.reachable && jellyfinStatus?.authenticated
+  );
+
+  const runMovieSearch = useCallback(
+    async ({ term = query, size = sizeFilter, quality = qualityFilter, order = sort, refresh = false } = {}) => {
+      if (!isConnected) return;
+      setLoading(true);
+      setError('');
+      try {
+        const data = await api.searchJellyfin({
+          q: term.trim(),
+          sizeFilter: size,
+          quality,
+          sort: order,
+          limit: 100,
+          refresh,
+        });
+        setResults(data.items || []);
+        setSummary({
+          total: data.total ?? 0,
+          libraryTotal: data.libraryTotal ?? 0,
+          totalSizeFormatted: data.totalSizeFormatted || '—',
+          filteredSizeFormatted: data.filteredSizeFormatted || '—',
+          uhdCount: data.uhdCount ?? 0,
+        });
+        setHasSearched(true);
+      } catch (err) {
+        setError(err.message || 'Jellyfin-Suche fehlgeschlagen.');
+        setResults([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isConnected, query, sizeFilter, qualityFilter, sort]
+  );
+
+  const runSeriesSearch = useCallback(
+    async ({ term = seriesQuery, order = seriesSort, refresh = false } = {}) => {
+      if (!isConnected) return;
+      setLoading(true);
+      setError('');
+      try {
+        const data = await api.searchJellyfinSeries({
+          q: term.trim(),
+          sort: order,
+          limit: 100,
+          refresh,
+        });
+        setSeriesResults(data.items || []);
+        setSeriesSummary({
+          total: data.total ?? 0,
+          libraryTotal: data.libraryTotal ?? 0,
+          totalEpisodes: data.totalEpisodes ?? 0,
+          totalSizeFormatted: data.totalSizeFormatted || '—',
+          filteredSizeFormatted: data.filteredSizeFormatted || '—',
+        });
+        setSeriesLoaded(true);
+      } catch (err) {
+        setError(err.message || 'Serien-Abfrage fehlgeschlagen.');
+        setSeriesResults([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isConnected, seriesQuery, seriesSort]
+  );
+
+  useEffect(() => {
+    if (initialQuery) {
+      setMode('movies');
+      setQuery(initialQuery);
+      runMovieSearch({ term: initialQuery });
+    } else if (isConnected) {
+      runMovieSearch({ term: '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery, isConnected]);
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setError('');
+    if (nextMode === 'series' && isConnected && !seriesLoaded) {
+      runSeriesSearch({ term: '' });
+    }
+  };
+
+  const toggleSeasonExpand = (id) => {
+    setExpandedSeries((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCopyPath = async (id, filePath) => {
+    try {
+      await navigator.clipboard.writeText(filePath);
+      setCopiedId(id);
+      onNotify?.('Pfad kopiert');
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      onNotify?.('Pfad konnte nicht kopiert werden');
+    }
+  };
+
+  const isMoviesFiltered = Boolean(query.trim()) || sizeFilter !== 'all' || qualityFilter !== 'all';
+  const isSeriesFiltered = Boolean(seriesQuery.trim());
+
+  return (
+    <div>
+      <div className="page-header">
+        <div className="page-title-row">
+          <div className="page-title-icon">
+            {mode === 'movies' ? <Server size={20} /> : <Tv size={20} />}
+          </div>
+          <div>
+            <h1 className="page-title">Jellyfin</h1>
+            <p className="page-subtitle">
+              {mode === 'movies'
+                ? 'Dateigröße, Speicherpfad, Qualität und Direktlink pro Film'
+                : 'Gesamtgröße aller Folgen in Summe sowie aufgeschlüsselt pro Staffel'}
+            </p>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="filter-pills">
+            <button
+              type="button"
+              className={`pill ${mode === 'movies' ? 'active' : ''}`}
+              onClick={() => switchMode('movies')}
+            >
+              <Film size={13} /> Filme
+            </button>
+            <button
+              type="button"
+              className={`pill ${mode === 'series' ? 'active' : ''}`}
+              onClick={() => switchMode('series')}
+            >
+              <Tv size={13} /> Serien
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="jf-status-pill"
+            onClick={onOpenSettings}
+            style={{ cursor: 'pointer' }}
+          >
+            <span className={`status-dot ${isConnected ? 'online' : 'warn'}`} />
+            {isConnected
+              ? `${jellyfinStatus.serverName || 'Jellyfin'} · Nur Lesen`
+              : 'Nicht verbunden'}
+          </button>
+        </div>
+      </div>
+
+      {!isConnected ? (
+        <div className="empty-state">
+          <Server size={34} strokeWidth={1.5} color="var(--gold)" />
+          <h3>Jellyfin verbinden</h3>
+          <p>
+            {jellyfinStatus?.message ||
+              'Hinterlege einmalig eure Jellyfin Server-URL und einen API-Key in den Einstellungen.'}
+          </p>
+          <button className="btn btn-primary" type="button" onClick={onOpenSettings}>
+            <Settings size={15} /> Einstellungen öffnen
+          </button>
+        </div>
+      ) : mode === 'movies' ? (
+        <>
+          <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+            <div className="kpi-card">
+              <div className="kpi-icon blue">
+                <HardDrive size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{summary.totalSizeFormatted}</div>
+                <div className="kpi-label">Gesamtgröße aller Filme</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon green">
+                <Film size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{summary.libraryTotal || jellyfinStatus.movieCount || 0}</div>
+                <div className="kpi-label">Filme in Jellyfin</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon gold">
+                <Sparkles size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{summary.uhdCount}</div>
+                <div className="kpi-label">4K Ultra HD</div>
+              </div>
+            </div>
+          </section>
+
+          <form
+            className="toolbar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runMovieSearch({ term: query });
+            }}
+          >
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                className="input search-input"
+                placeholder="Titel, Jahr oder Pfad suchen…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="toolbar-right">
+              <div className="filter-pills">
+                {SIZE_FILTERS.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className={`pill ${sizeFilter === f.key ? 'active' : ''}`}
+                    onClick={() => {
+                      setSizeFilter(f.key);
+                      runMovieSearch({ size: f.key });
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                className="select sort-select"
+                value={qualityFilter}
+                onChange={(e) => {
+                  setQualityFilter(e.target.value);
+                  runMovieSearch({ quality: e.target.value });
+                }}
+                aria-label="Qualitätsfilter"
+              >
+                <option value="all">Alle Qualitäten</option>
+                <option value="4K UHD">4K UHD</option>
+                <option value="1080p">1080p</option>
+                <option value="720p">720p</option>
+              </select>
+
+              <select
+                className="select sort-select"
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value);
+                  runMovieSearch({ order: e.target.value });
+                }}
+                aria-label="Sortierung"
+              >
+                <option value="size_desc">Größe (größte zuerst)</option>
+                <option value="size_asc">Größe (kleinste zuerst)</option>
+                <option value="title_asc">Titel A–Z</option>
+                <option value="year_desc">Jahr (neu zuerst)</option>
+                <option value="recent">Zuletzt hinzugefügt</option>
+              </select>
+
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                title="Aus Jellyfin neu laden"
+                onClick={() => runMovieSearch({ refresh: true })}
+                disabled={loading}
+              >
+                <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              </button>
+            </div>
+          </form>
+
+          {error ? (
+            <div className="hint-box" style={{ borderColor: 'rgba(251,113,133,0.4)', color: 'var(--rose)', marginBottom: 18 }}>
+              {error}
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="empty-state" style={{ padding: '48px 24px' }}>
+              <Loader2 size={24} className="spin" color="var(--gold)" />
+              <p>Lade Filme & Dateigrößen aus Jellyfin…</p>
+            </div>
+          ) : hasSearched && results.length === 0 ? (
+            <div className="empty-state">
+              <Film size={32} strokeWidth={1.5} />
+              <h3>Keine passenden Filme gefunden</h3>
+              <p>Passe Suche, Größe oder Qualitätsfilter an.</p>
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: 12.5,
+                  color: 'var(--text-muted)',
+                  marginBottom: 14,
+                  gap: 8,
+                }}
+              >
+                <span>
+                  {isMoviesFiltered
+                    ? `${summary.total} Treffer · zusammen ${summary.filteredSizeFormatted}`
+                    : `${results.length} von ${summary.libraryTotal} Filmen angezeigt`}
+                </span>
+                {isMoviesFiltered ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setQuery('');
+                      setSizeFilter('all');
+                      setQualityFilter('all');
+                      runMovieSearch({ term: '', size: 'all', quality: 'all' });
+                    }}
+                  >
+                    Filter zurücksetzen
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="jf-results">
+                {results.map((item) => (
+                  <article key={item.id} className="jf-card">
+                    <a
+                      href={item.webUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="jf-poster"
+                      title="In Jellyfin öffnen"
+                    >
+                      {item.posterUrl ? (
+                        <img src={item.posterUrl} alt={item.title} loading="lazy" />
+                      ) : (
+                        <Film size={24} />
+                      )}
+                    </a>
+
+                    <div style={{ minWidth: 0 }}>
+                      <div className="jf-head">
+                        <div style={{ minWidth: 0 }}>
+                          <h3 className="jf-title">
+                            <a
+                              href={item.webUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                            >
+                              {item.title}
+                              <ExternalLink size={13} color="var(--text-muted)" />
+                            </a>
+                          </h3>
+                          <div className="jf-meta-line">
+                            <span>{item.year || '—'}</span>
+                            {item.runtimeMinutes ? (
+                              <>
+                                <span className="stat-dot">·</span>
+                                <span>{item.runtimeMinutes} Min.</span>
+                              </>
+                            ) : null}
+                            {item.communityRating ? (
+                              <>
+                                <span className="stat-dot">·</span>
+                                <span style={{ color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  <Star size={11} fill="#eab308" color="#eab308" />
+                                  {item.communityRating}
+                                </span>
+                              </>
+                            ) : null}
+                            <span className="badge badge-green">Vorhanden</span>
+                            {item.localStatus ? (
+                              <span
+                                className={`badge ${
+                                  item.localStatus.listType === 'collection'
+                                    ? 'badge-gold'
+                                    : 'badge-amber'
+                                }`}
+                              >
+                                {item.localStatus.listType === 'collection'
+                                  ? `Auch auf ${item.localStatus.format}`
+                                  : 'Auf Wunschliste'}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          {item.imdbUrl ? (
+                            <a
+                              href={item.imdbUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-secondary btn-sm"
+                            >
+                              IMDb <ExternalLink size={12} />
+                            </a>
+                          ) : null}
+                          <a
+                            href={item.webUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-primary btn-sm"
+                          >
+                            In Jellyfin öffnen <ExternalLink size={12} />
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="jf-specs">
+                        <div className="jf-spec">
+                          <div className="jf-spec-label">
+                            <HardDrive size={11} />
+                            Dateigröße
+                          </div>
+                          <div className="jf-spec-value">{item.file.sizeFormatted}</div>
+                          <div className="jf-spec-sub">
+                            {[
+                              item.file.container,
+                              item.file.bitrateMbps ? `${item.file.bitrateMbps} Mbit/s` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </div>
+                        </div>
+
+                        <div className="jf-spec">
+                          <div className="jf-spec-label">
+                            <Sparkles size={11} />
+                            Qualität
+                          </div>
+                          <div className="jf-spec-value">
+                            <span
+                              className={`badge ${
+                                item.quality.badge === '4K UHD' ? 'badge-uhd' : 'badge-dark'
+                              }`}
+                            >
+                              {item.quality.badge}
+                            </span>
+                            {item.quality.hdr ? (
+                              <span className="badge badge-gold">{item.quality.hdr}</span>
+                            ) : null}
+                          </div>
+                          <div className="jf-spec-sub">
+                            {[
+                              item.quality.resolution,
+                              item.quality.videoCodec,
+                              item.quality.frameRate,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </div>
+                        </div>
+
+                        <div className="jf-spec">
+                          <div className="jf-spec-label">Tonspuren</div>
+                          <div className="jf-spec-value" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                            {item.quality.audioTracks?.[0]?.label || '—'}
+                          </div>
+                          {item.quality.audioTracks?.length > 1 ? (
+                            <div className="jf-spec-sub">
+                              +{item.quality.audioTracks.length - 1} weitere Spur
+                              {item.quality.audioTracks.length - 1 > 1 ? 'en' : ''}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {item.file.path ? (
+                          <div className="jf-path-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                              <FolderOpen size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                              <span className="jf-path" title={item.file.path}>
+                                {item.file.path}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleCopyPath(item.id, item.file.path)}
+                            >
+                              {copiedId === item.id ? (
+                                <>
+                                  <Check size={12} color="#34d399" /> Kopiert
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={12} /> Kopieren
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+            <div className="kpi-card">
+              <div className="kpi-icon blue">
+                <HardDrive size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{seriesSummary.totalSizeFormatted}</div>
+                <div className="kpi-label">Gesamtgröße aller Serien</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon violet">
+                <Tv size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{seriesSummary.libraryTotal}</div>
+                <div className="kpi-label">Serien in Jellyfin</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon green">
+                <Layers size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{seriesSummary.totalEpisodes}</div>
+                <div className="kpi-label">Folgen insgesamt</div>
+              </div>
+            </div>
+          </section>
+
+          <form
+            className="toolbar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runSeriesSearch({ term: seriesQuery });
+            }}
+          >
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                className="input search-input"
+                placeholder="Serie oder Pfad suchen…"
+                value={seriesQuery}
+                onChange={(e) => setSeriesQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="toolbar-right">
+              <select
+                className="select sort-select"
+                value={seriesSort}
+                onChange={(e) => {
+                  setSeriesSort(e.target.value);
+                  runSeriesSearch({ order: e.target.value });
+                }}
+                aria-label="Sortierung"
+              >
+                <option value="size_desc">Größe (größte zuerst)</option>
+                <option value="size_asc">Größe (kleinste zuerst)</option>
+                <option value="episodes_desc">Meiste Folgen</option>
+                <option value="title_asc">Titel A–Z</option>
+              </select>
+
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                title="Aus Jellyfin neu laden"
+                onClick={() => runSeriesSearch({ refresh: true })}
+                disabled={loading}
+              >
+                <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              </button>
+            </div>
+          </form>
+
+          {error ? (
+            <div className="hint-box" style={{ borderColor: 'rgba(251,113,133,0.4)', color: 'var(--rose)', marginBottom: 18 }}>
+              {error}
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="empty-state" style={{ padding: '48px 24px' }}>
+              <Loader2 size={24} className="spin" color="var(--gold)" />
+              <p>Berechne Serien- & Staffelgrößen aus Jellyfin…</p>
+            </div>
+          ) : seriesResults.length === 0 ? (
+            <div className="empty-state">
+              <Tv size={32} strokeWidth={1.5} />
+              <h3>Keine Serien gefunden</h3>
+              <p>Auf Jellyfin wurden keine passenden Serien ermittelt.</p>
+            </div>
+          ) : (
+            <>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 14 }}>
+                {isSeriesFiltered
+                  ? `${seriesSummary.total} Treffer · zusammen ${seriesSummary.filteredSizeFormatted}`
+                  : `${seriesResults.length} Serien angezeigt`}
+              </div>
+
+              <div className="jf-results">
+                {seriesResults.map((series) => {
+                  const isOpen = expandedSeries.has(series.id);
+                  return (
+                    <article key={series.id} className="jf-card">
+                      <a
+                        href={series.webUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="jf-poster"
+                        title="In Jellyfin öffnen"
+                      >
+                        {series.posterUrl ? (
+                          <img src={series.posterUrl} alt={series.title} loading="lazy" />
+                        ) : (
+                          <Tv size={24} />
+                        )}
+                      </a>
+
+                      <div style={{ minWidth: 0 }}>
+                        <div className="jf-head">
+                          <div style={{ minWidth: 0 }}>
+                            <h3 className="jf-title">
+                              <a
+                                href={series.webUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                              >
+                                {series.title}
+                                <ExternalLink size={13} color="var(--text-muted)" />
+                              </a>
+                            </h3>
+                            <div className="jf-meta-line">
+                              <span>{series.year || '—'}</span>
+                              <span className="stat-dot">·</span>
+                              <span>
+                                {series.seasonCount}{' '}
+                                {series.seasonCount === 1 ? 'Staffel' : 'Staffeln'}
+                              </span>
+                              <span className="stat-dot">·</span>
+                              <span>{series.episodeCount} Folgen</span>
+                              <span className="badge badge-gold">{series.totalSizeFormatted}</span>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => toggleSeasonExpand(series.id)}
+                            >
+                              {isOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                              Staffeln
+                            </button>
+                            <a
+                              href={series.webUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-primary btn-sm"
+                            >
+                              In Jellyfin öffnen <ExternalLink size={12} />
+                            </a>
+                          </div>
+                        </div>
+
+                        {series.path ? (
+                          <div className="jf-path-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                              <FolderOpen size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                              <span className="jf-path" title={series.path}>
+                                {series.path}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleCopyPath(series.id, series.path)}
+                            >
+                              {copiedId === series.id ? (
+                                <>
+                                  <Check size={12} color="#34d399" /> Kopiert
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={12} /> Kopieren
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {isOpen && series.seasons?.length > 0 ? (
+                          <div className="season-grid">
+                            {series.seasons.map((season) => (
+                              <a
+                                key={season.id}
+                                href={season.webUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="season-chip"
+                                title="Staffel in Jellyfin öffnen"
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="season-name">{season.name}</div>
+                                  <div className="season-meta">
+                                    {season.episodeCount}{' '}
+                                    {season.episodeCount === 1 ? 'Folge' : 'Folgen'}
+                                  </div>
+                                </div>
+                                <div className="season-size">{season.sizeFormatted}</div>
+                              </a>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

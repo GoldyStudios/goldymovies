@@ -1,0 +1,466 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Disc3,
+  Plus,
+  Search,
+  Settings,
+  Server,
+  Bookmark,
+  LayoutGrid,
+  List,
+  Film,
+  Check,
+  Sparkles,
+  Layers,
+  Wallet,
+} from 'lucide-react';
+import { api } from './api.js';
+import { MovieCard, MovieRow } from './components/MovieCard.jsx';
+import { MovieDetailDrawer } from './components/MovieDetailDrawer.jsx';
+import { MovieFormModal } from './components/MovieFormModal.jsx';
+import { JellyfinPanel } from './components/JellyfinPanel.jsx';
+import { SettingsModal } from './components/SettingsModal.jsx';
+
+const FORMAT_FILTERS = [
+  { key: 'all', label: 'Alle', Icon: null },
+  { key: '4K UHD', label: '4K UHD', Icon: Sparkles },
+  { key: 'Blu-ray', label: 'Blu-ray', Icon: Disc3 },
+  { key: 'Boxset', label: 'Boxset', Icon: Layers },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('collection');
+  const [movies, setMovies] = useState([]);
+  const [stats, setStats] = useState({
+    collectionCount: 0,
+    wishlistCount: 0,
+    uhdCount: 0,
+    avgImdbRating: null,
+    totalRuntimeMinutes: 0,
+    wishlistBudget: 0,
+  });
+  const [jellyfinStatus, setJellyfinStatus] = useState(null);
+  const [jellyfinInitialQuery, setJellyfinInitialQuery] = useState('');
+
+  const [search, setSearch] = useState('');
+  const [formatFilter, setFormatFilter] = useState('all');
+  const [sort, setSort] = useState('created_desc');
+  const [viewMode, setViewMode] = useState('grid');
+  const [loading, setLoading] = useState(true);
+
+  const [selectedMovie, setSelectedMovie] = useState(null);
+  const [editingMovie, setEditingMovie] = useState(null);
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const notify = useCallback((message) => {
+    setToast(message);
+    setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const loadStatsAndStatus = useCallback(async () => {
+    try {
+      const [statsRes, jfRes] = await Promise.all([
+        api.getStats(),
+        api.getJellyfinStatus().catch(() => null),
+      ]);
+      setStats(statsRes);
+      if (jfRes) setJellyfinStatus(jfRes);
+    } catch {
+      // ignore transient errors
+    }
+  }, []);
+
+  const loadMovies = useCallback(async () => {
+    if (activeTab === 'jellyfin') return;
+    setLoading(true);
+    try {
+      const res = await api.getMovies({
+        listType: activeTab,
+        search: search.trim(),
+        format: formatFilter,
+        sort,
+      });
+      setMovies(res.items || []);
+    } catch {
+      notify('Filme konnten nicht geladen werden');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeTab, search, formatFilter, sort, notify]);
+
+  useEffect(() => {
+    loadStatsAndStatus();
+  }, [loadStatsAndStatus]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadMovies();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [loadMovies]);
+
+  const handleSaveMovie = async (payload) => {
+    if (editingMovie?.id) {
+      const updated = await api.updateMovie(editingMovie.id, payload);
+      setSelectedMovie((prev) => (prev?.id === updated.id ? updated : prev));
+      notify('Film aktualisiert');
+    } else {
+      await api.createMovie(payload);
+      notify('Film hinzugefügt');
+    }
+    setShowFormModal(false);
+    setEditingMovie(null);
+    await Promise.all([loadMovies(), loadStatsAndStatus()]);
+  };
+
+  const handleDeleteMovie = async (movie) => {
+    if (!window.confirm(`„${movie.title}“ wirklich löschen?`)) return;
+    await api.deleteMovie(movie.id);
+    setSelectedMovie(null);
+    notify('Film gelöscht');
+    await Promise.all([loadMovies(), loadStatsAndStatus()]);
+  };
+
+  const handleMoveMovie = async (movie) => {
+    const target = movie.listType === 'wishlist' ? 'collection' : 'wishlist';
+    const updated = await api.moveMovie(movie.id, target);
+    setSelectedMovie(null);
+    notify(
+      target === 'collection'
+        ? `„${updated.title}“ in Sammlung verschoben`
+        : `„${updated.title}“ auf Wunschliste verschoben`
+    );
+    await Promise.all([loadMovies(), loadStatsAndStatus()]);
+  };
+
+  const handleToggleWatched = async (movie) => {
+    const updated = await api.updateMovie(movie.id, { watched: !movie.watched });
+    setSelectedMovie(updated);
+    await Promise.all([loadMovies(), loadStatsAndStatus()]);
+  };
+
+  const handleRefreshImdb = async (id) => {
+    try {
+      const { movie: updated } = await api.refreshMovieImdb(id);
+      setSelectedMovie(updated);
+      notify('Daten aktualisiert');
+      loadMovies();
+    } catch (err) {
+      notify(err.message || 'Aktualisierung fehlgeschlagen');
+    }
+  };
+
+  const handleCheckJellyfin = (title) => {
+    setSelectedMovie(null);
+    setJellyfinInitialQuery(title);
+    setActiveTab('jellyfin');
+  };
+
+  return (
+    <div>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand" aria-label="Startseite">
+            <div className="brand-mark">
+              <Disc3 size={18} strokeWidth={2.3} />
+            </div>
+          </div>
+
+          <nav className="nav-tabs" aria-label="Bereiche">
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'collection' ? 'active' : ''}`}
+              onClick={() => setActiveTab('collection')}
+            >
+              <Disc3 size={15} />
+              Sammlung
+              <span className="tab-count">{stats.collectionCount}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'wishlist' ? 'active' : ''}`}
+              onClick={() => setActiveTab('wishlist')}
+            >
+              <Bookmark size={15} />
+              Wunschliste
+              <span className="tab-count">{stats.wishlistCount}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'jellyfin' ? 'active' : ''}`}
+              onClick={() => {
+                setJellyfinInitialQuery('');
+                setActiveTab('jellyfin');
+              }}
+            >
+              <Server size={15} />
+              Jellyfin
+              <span
+                className={`status-dot ${jellyfinStatus?.authenticated ? 'online' : ''}`}
+                style={{ width: 6, height: 6 }}
+              />
+            </button>
+          </nav>
+
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-label="Einstellungen"
+              title="Einstellungen"
+              onClick={() => setShowSettings(true)}
+            >
+              <Settings size={18} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingMovie(null);
+                setShowFormModal(true);
+              }}
+            >
+              <Plus size={16} /> Film
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main">
+        {activeTab === 'jellyfin' ? (
+          <JellyfinPanel
+            initialQuery={jellyfinInitialQuery}
+            jellyfinStatus={jellyfinStatus}
+            onOpenSettings={() => setShowSettings(true)}
+            onNotify={notify}
+          />
+        ) : (
+          <>
+            <div className="page-header">
+              <div className="page-title-row">
+                <div className="page-title-icon">
+                  {activeTab === 'collection' ? <Disc3 size={20} /> : <Bookmark size={20} />}
+                </div>
+                <div>
+                  <h1 className="page-title">
+                    {activeTab === 'collection' ? 'Meine Blu-rays' : 'Wunschliste'}
+                  </h1>
+                  <p className="page-subtitle">
+                    {activeTab === 'collection'
+                      ? 'Physische Sammlung — automatisch mit TMDb & IMDb verknüpft'
+                      : 'Vorgemerkte Filme und Editionen mit Priorität & Budget'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {activeTab === 'collection' ? (
+              <section
+                className="kpi-grid"
+                style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
+                aria-label="Sammlungs-Statistik"
+              >
+                <div className="kpi-card">
+                  <div className="kpi-icon blue">
+                    <Film size={19} />
+                  </div>
+                  <div className="kpi-content">
+                    <div className="kpi-value">{stats.collectionCount}</div>
+                    <div className="kpi-label">Filme & Boxen</div>
+                  </div>
+                </div>
+
+                <div className="kpi-card">
+                  <div className="kpi-icon gold">
+                    <Sparkles size={19} />
+                  </div>
+                  <div className="kpi-content">
+                    <div className="kpi-value">{stats.uhdCount}</div>
+                    <div className="kpi-label">4K Ultra HD</div>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+                <div className="kpi-card">
+                  <div className="kpi-icon violet">
+                    <Bookmark size={19} />
+                  </div>
+                  <div className="kpi-content">
+                    <div className="kpi-value">{stats.wishlistCount}</div>
+                    <div className="kpi-label">Vorgemerkte Titel</div>
+                  </div>
+                </div>
+
+                <div className="kpi-card">
+                  <div className="kpi-icon gold">
+                    <Wallet size={19} />
+                  </div>
+                  <div className="kpi-content">
+                    <div className="kpi-value">{stats.wishlistBudget.toFixed(2)} €</div>
+                    <div className="kpi-label">Geschätztes Budget</div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <div className="toolbar">
+              <div className="search-box">
+                <Search size={15} />
+                <input
+                  className="input search-input"
+                  placeholder="Titel, Regie oder Genre filtern…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="toolbar-right">
+                <div className="filter-pills">
+                  {FORMAT_FILTERS.map(({ key, label, Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`pill ${formatFilter === key ? 'active' : ''}`}
+                      onClick={() => setFormatFilter(key)}
+                    >
+                      {Icon ? <Icon size={12} /> : null}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  className="select sort-select"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                  aria-label="Sortierung"
+                >
+                  <option value="created_desc">Reihenfolge</option>
+                  <option value="title_asc">Titel A–Z</option>
+                  <option value="year_desc">Jahr (neu zuerst)</option>
+                  <option value="rating_desc">Beste Bewertung</option>
+                  {activeTab === 'wishlist' ? (
+                    <option value="priority_desc">Priorität</option>
+                  ) : null}
+                </select>
+
+                <div className="view-toggle">
+                  <button
+                    type="button"
+                    className={`view-btn ${viewMode === 'grid' ? 'active' : ''}`}
+                    onClick={() => setViewMode('grid')}
+                    title="Rasteransicht"
+                  >
+                    <LayoutGrid size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`view-btn ${viewMode === 'list' ? 'active' : ''}`}
+                    onClick={() => setViewMode('list')}
+                    title="Listenansicht"
+                  >
+                    <List size={15} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="empty-state" style={{ borderStyle: 'solid', borderColor: 'var(--border)' }}>
+                <p>Lade Filme…</p>
+              </div>
+            ) : movies.length === 0 ? (
+              <div className="empty-state">
+                <Film size={32} strokeWidth={1.5} />
+                <h3>Keine Filme gefunden</h3>
+                <p>
+                  {search || formatFilter !== 'all'
+                    ? 'Passe Suche oder Formatfilter an.'
+                    : activeTab === 'collection'
+                      ? 'Füge deine erste Blu-ray hinzu — direkt mit TMDb- & IMDb-Suche.'
+                      : 'Setze Filme auf deine Wunschliste, um sie im Blick zu behalten.'}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setEditingMovie(null);
+                    setShowFormModal(true);
+                  }}
+                >
+                  <Plus size={15} /> Film hinzufügen
+                </button>
+              </div>
+            ) : viewMode === 'grid' ? (
+              <div className="movie-grid">
+                {movies.map((movie) => (
+                  <MovieCard key={movie.id} movie={movie} onClick={setSelectedMovie} />
+                ))}
+              </div>
+            ) : (
+              <div className="movie-list">
+                {movies.map((movie) => (
+                  <MovieRow key={movie.id} movie={movie} onClick={setSelectedMovie} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {selectedMovie ? (
+        <MovieDetailDrawer
+          movie={selectedMovie}
+          onClose={() => setSelectedMovie(null)}
+          onEdit={(movie) => {
+            setEditingMovie(movie);
+            setShowFormModal(true);
+          }}
+          onDelete={handleDeleteMovie}
+          onMove={handleMoveMovie}
+          onToggleWatched={handleToggleWatched}
+          onRefreshImdb={handleRefreshImdb}
+          onCheckJellyfin={handleCheckJellyfin}
+        />
+      ) : null}
+
+      {showFormModal ? (
+        <MovieFormModal
+          initialMovie={editingMovie}
+          defaultListType={activeTab === 'wishlist' ? 'wishlist' : 'collection'}
+          onClose={() => {
+            setShowFormModal(false);
+            setEditingMovie(null);
+          }}
+          onSave={handleSaveMovie}
+        />
+      ) : null}
+
+      {showSettings ? (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          onSaved={(newStatus) => {
+            setJellyfinStatus(newStatus);
+            notify(
+              newStatus?.authenticated
+                ? 'Jellyfin erfolgreich verbunden'
+                : 'Einstellungen gespeichert'
+            );
+          }}
+        />
+      ) : null}
+
+      {toast ? (
+        <div className="toast">
+          <Check size={15} color="#34d399" />
+          {toast}
+        </div>
+      ) : null}
+    </div>
+  );
+}
