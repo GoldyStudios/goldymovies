@@ -23,6 +23,7 @@ import { MovieDetailDrawer } from './components/MovieDetailDrawer.jsx';
 import { MovieFormModal } from './components/MovieFormModal.jsx';
 import { JellyfinPanel } from './components/JellyfinPanel.jsx';
 import { SettingsModal } from './components/SettingsModal.jsx';
+import { SystemModal } from './components/SystemModal.jsx';
 
 const FORMAT_FILTERS = [
   { key: 'all', label: 'Alle', Icon: null },
@@ -54,6 +55,7 @@ export default function App() {
   const [editingMovie, setEditingMovie] = useState(null);
   const [showFormModal, setShowFormModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSystem, setShowSystem] = useState(false);
   const [toast, setToast] = useState(null);
   const [versionInfo, setVersionInfo] = useState(null);
 
@@ -264,8 +266,7 @@ export default function App() {
 
             {activeTab === 'collection' ? (
               <section
-                className="kpi-grid"
-                style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
+                className="kpi-grid kpi-grid-2"
                 aria-label="Sammlungs-Statistik"
               >
                 <div className="kpi-card">
@@ -289,7 +290,7 @@ export default function App() {
                 </div>
               </section>
             ) : (
-              <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+              <section className="kpi-grid kpi-grid-2">
                 <div className="kpi-card">
                   <div className="kpi-icon violet">
                     <Bookmark size={19} />
@@ -423,16 +424,16 @@ export default function App() {
             v{versionInfo?.currentVersion || '1.0.0'}
           </span>
           {versionInfo?.updateAvailable ? (
-            <a
-              href={versionInfo.repoUrl}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => setShowSystem(true)}
               className="footer-update"
-              title={`Update auf dem Server: ${versionInfo.updateCommand}`}
+              style={{ cursor: 'pointer' }}
+              title="Backup, Migration & Update öffnen"
             >
               <ArrowUpCircle size={12} />
               Update verfügbar (v{versionInfo.latestVersion})
-            </a>
+            </button>
           ) : versionInfo?.repoUrl ? (
             <a
               href={versionInfo.repoUrl}
@@ -448,15 +449,16 @@ export default function App() {
         </div>
 
         <div className="footer-right">
-          <a
-            href="/api/system/backup"
+          <button
+            type="button"
             className="footer-link"
-            download
-            title="Lokale SQLite-Datenbank als Backup herunterladen"
+            style={{ background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+            onClick={() => setShowSystem(true)}
+            title="Backups, Migrationen & Update verwalten"
           >
             <Download size={12} />
-            DB-Backup
-          </a>
+            Backup & Update
+          </button>
         </div>
       </footer>
 
@@ -503,6 +505,19 @@ export default function App() {
                 : 'Einstellungen gespeichert'
             );
           }}
+        />
+      ) : null}
+
+      {showSystem ? (
+        <SystemModal
+          versionInfo={versionInfo}
+          onClose={() => setShowSystem(false)}
+          onDataChanged={() => {
+            loadMovies();
+            loadStatsAndStatus();
+            api.getSystemVersion(false).then(setVersionInfo).catch(() => {});
+          }}
+          onNotify={notify}
         />
       ) : null}
 

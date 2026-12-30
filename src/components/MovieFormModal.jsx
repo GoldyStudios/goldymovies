@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X, Search, Film, Loader2, Check } from 'lucide-react';
+import {
+  X,
+  Search,
+  Film,
+  Layers,
+  Loader2,
+  Star,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  Check,
+} from 'lucide-react';
 import { api } from '../api.js';
 
 const EMPTY_FORM = {
@@ -28,6 +39,10 @@ const EMPTY_FORM = {
 export function MovieFormModal({ initialMovie, defaultListType = 'collection', onClose, onSave }) {
   const isEditing = Boolean(initialMovie?.id);
 
+  const [entryType, setEntryType] = useState(() =>
+    initialMovie?.edition === 'Boxset' || initialMovie?.format === 'Boxset' ? 'boxset' : 'single'
+  );
+
   const [form, setForm] = useState(() =>
     initialMovie
       ? {
@@ -39,40 +54,52 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
           targetPrice: initialMovie.targetPrice ?? '',
           watched: Boolean(initialMovie.watched),
         }
-      : { ...EMPTY_FORM, listType: defaultListType }
+      : { ...EMPTY_FORM, listType: defaultListType, format: '4K UHD' }
   );
 
-  const [imdbQuery, setImdbQuery] = useState('');
-  const [imdbResults, setImdbResults] = useState([]);
-  const [imdbSource, setImdbSource] = useState('');
+  // Selected child movies when creating a brand-new Boxset
+  const [boxItems, setBoxItems] = useState([]);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (isEditing || imdbQuery.trim().length < 2) {
-      setImdbResults([]);
+    if (searchQuery.trim().length < 2) {
+      setSearchResults([]);
       return undefined;
     }
 
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await api.searchImdb(imdbQuery.trim());
-        setImdbResults(res.results || []);
-        setImdbSource(res.source || '');
+        const res = await api.searchImdb(searchQuery.trim());
+        setSearchResults(res.results || []);
       } catch {
-        setImdbResults([]);
+        setSearchResults([]);
       } finally {
         setSearching(false);
       }
-    }, 320);
+    }, 280);
 
     return () => clearTimeout(timer);
-  }, [imdbQuery, isEditing]);
+  }, [searchQuery]);
 
-  const handleSelectImdb = async (item) => {
+  const fetchDetailBestEffort = async (item) => {
+    const lookup = item.lookupId || (item.tmdbId ? `tmdb:${item.tmdbId}` : item.imdbId);
+    if (!lookup) return item;
+    try {
+      return await api.getImdbTitle(lookup);
+    } catch {
+      return item;
+    }
+  };
+
+  const handleSelectSingle = async (item) => {
     setForm((prev) => ({
       ...prev,
       title: item.title || prev.title,
@@ -81,32 +108,69 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
       posterUrl: item.poster || prev.posterUrl,
       actors: item.actors || prev.actors,
     }));
-    setImdbResults([]);
-    setImdbQuery('');
+    setSearchResults([]);
+    setSearchQuery('');
 
     setLoadingDetail(true);
-    try {
-      const lookup = item.lookupId || (item.tmdbId ? `tmdb:${item.tmdbId}` : item.imdbId);
-      const detail = await api.getImdbTitle(lookup);
-      setForm((prev) => ({
-        ...prev,
-        title: detail.title || prev.title,
-        year: detail.year ?? prev.year,
-        imdbId: detail.imdbId || prev.imdbId,
-        imdbRating: detail.rating ?? prev.imdbRating,
-        imdbVotes: detail.votes ?? prev.imdbVotes,
-        runtimeMinutes: detail.runtimeMinutes ?? prev.runtimeMinutes,
-        genre: detail.genre || prev.genre,
-        director: detail.director || prev.director,
-        actors: detail.actors || prev.actors,
-        plot: detail.plot || prev.plot,
-        posterUrl: detail.poster || prev.posterUrl,
-      }));
-    } catch {
-      // Keep basic search suggestion data
-    } finally {
-      setLoadingDetail(false);
+    const detail = await fetchDetailBestEffort(item);
+    setForm((prev) => ({
+      ...prev,
+      title: detail.title || prev.title,
+      year: detail.year ?? prev.year,
+      imdbId: detail.imdbId || prev.imdbId,
+      imdbRating: detail.rating ?? prev.imdbRating,
+      imdbVotes: detail.votes ?? prev.imdbVotes,
+      runtimeMinutes: detail.runtimeMinutes ?? prev.runtimeMinutes,
+      genre: detail.genre || prev.genre,
+      director: detail.director || prev.director,
+      actors: detail.actors || prev.actors,
+      plot: detail.plot || prev.plot,
+      posterUrl: detail.poster || prev.posterUrl,
+    }));
+    setLoadingDetail(false);
+  };
+
+  const handleAddToBox = async (item) => {
+    // Sofort sichtbar hinzufügen, IMDb-ID & Details im Hintergrund nachladen
+    const tempId = item.lookupId || item.imdbId || `${item.title}-${item.year}`;
+    if (boxItems.some((b) => b._key === tempId)) return;
+
+    const base = {
+      _key: tempId,
+      title: item.title,
+      year: item.year ?? null,
+      imdbId: item.imdbId || null,
+      posterUrl: item.poster || null,
+    };
+
+    setBoxItems((prev) => [...prev, base]);
+
+    // Automatisch erstes Poster für die Box übernehmen, falls noch keins gesetzt
+    if (!form.posterUrl && item.poster) {
+      setForm((prev) => ({ ...prev, posterUrl: prev.posterUrl || item.poster }));
     }
+
+    setSearchResults([]);
+    setSearchQuery('');
+
+    const detail = await fetchDetailBestEffort(item);
+    setBoxItems((prev) =>
+      prev.map((b) =>
+        b._key === tempId
+          ? {
+              ...b,
+              title: detail.title || b.title,
+              year: detail.year ?? b.year,
+              imdbId: detail.imdbId || b.imdbId,
+              posterUrl: detail.poster || b.posterUrl,
+            }
+          : b
+      )
+    );
+  };
+
+  const handleRemoveBoxItem = (key) => {
+    setBoxItems((prev) => prev.filter((b) => b._key !== key));
   };
 
   const handleChange = (key, value) => {
@@ -116,7 +180,11 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.title.trim()) {
-      setError('Bitte einen Filmtitel angeben.');
+      setError(
+        entryType === 'boxset'
+          ? 'Bitte gib der Filmbox einen Namen (z. B. „Zurück in die Zukunft Trilogie“).'
+          : 'Bitte wähle einen Film aus oder gib einen Titel ein.'
+      );
       return;
     }
 
@@ -126,10 +194,13 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
       await onSave({
         ...form,
         title: form.title.trim(),
+        format: '4K UHD',
+        edition: entryType === 'boxset' ? 'Boxset' : form.edition === 'Boxset' ? 'Standard' : form.edition,
         year: form.year === '' ? null : Number(form.year),
         imdbRating: form.imdbRating === '' ? null : Number(form.imdbRating),
         runtimeMinutes: form.runtimeMinutes === '' ? null : Number(form.runtimeMinutes),
         targetPrice: form.targetPrice === '' ? null : Number(form.targetPrice),
+        boxsetItems: entryType === 'boxset' && !isEditing ? boxItems : undefined,
       });
     } catch (err) {
       setError(err.message || 'Speichern fehlgeschlagen.');
@@ -140,83 +211,56 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 className="modal-title">
-            {isEditing ? 'Film bearbeiten' : 'Film hinzufügen'}
+            {isEditing
+              ? 'Bearbeiten'
+              : entryType === 'boxset'
+                ? 'Filmbox hinzufügen'
+                : 'Film hinzufügen'}
           </h2>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Schließen" type="button">
             <X size={18} />
           </button>
         </div>
 
+        {/* Schnelle, klare 2-Klick-Auswahl */}
         {!isEditing ? (
-          <div className="imdb-search-wrap">
-            <label className="label" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <span>Aus TMDb / IMDb suchen & automatisch ausfüllen</span>
-              {loadingDetail ? (
-                <span style={{ color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Loader2 size={12} className="spin" /> Lade Details…
-                </span>
-              ) : imdbSource ? (
-                <span style={{ color: 'var(--text-muted)' }}>
-                  Quelle: {imdbSource === 'tmdb' ? 'TMDb + IMDb' : imdbSource === 'omdb' ? 'OMDb / IMDb' : 'IMDb'}
-                </span>
-              ) : null}
-            </label>
-            <div className="search-box" style={{ maxWidth: 'none' }}>
-              <Search size={15} />
-              <input
-                className="input search-input"
-                placeholder="z. B. Dune, Inception, Blade Runner…"
-                value={imdbQuery}
-                onChange={(e) => setImdbQuery(e.target.value)}
-                autoFocus
-              />
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+            <div className="filter-pills">
+              <button
+                type="button"
+                className={`pill ${entryType === 'single' ? 'active' : ''}`}
+                onClick={() => setEntryType('single')}
+              >
+                <Film size={13} /> Einzelfilm
+              </button>
+              <button
+                type="button"
+                className={`pill ${entryType === 'boxset' ? 'active' : ''}`}
+                onClick={() => setEntryType('boxset')}
+              >
+                <Layers size={13} /> Filmbox
+              </button>
             </div>
 
-            {searching ? (
-              <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Loader2 size={13} className="spin" /> Suche in IMDb…
-              </div>
-            ) : imdbResults.length > 0 ? (
-              <div className="imdb-results">
-                {imdbResults.map((item) => (
-                  <button
-                    key={item.lookupId || item.imdbId || item.tmdbId}
-                    type="button"
-                    className="imdb-item"
-                    onClick={() => handleSelectImdb(item)}
-                  >
-                    <div className="imdb-thumb">
-                      {item.poster ? (
-                        <img src={item.poster} alt={item.title} />
-                      ) : (
-                        <Film size={14} />
-                      )}
-                    </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-                        {item.title}{' '}
-                        {item.year ? (
-                          <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                            ({item.year})
-                          </span>
-                        ) : null}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.actors || item.imdbId}
-                      </div>
-                    </div>
-                    <span className="badge badge-gold" style={{ fontSize: 10.5 }}>Übernehmen</span>
-                  </button>
-                ))}
-              </div>
-            ) : form.imdbId ? (
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--green)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Check size={13} /> Verknüpft mit IMDb ({form.imdbId})
-              </div>
-            ) : null}
+            <div className="filter-pills">
+              <button
+                type="button"
+                className={`pill ${form.listType === 'collection' ? 'active' : ''}`}
+                onClick={() => handleChange('listType', 'collection')}
+              >
+                Sammlung
+              </button>
+              <button
+                type="button"
+                className={`pill ${form.listType === 'wishlist' ? 'active' : ''}`}
+                onClick={() => handleChange('listType', 'wishlist')}
+              >
+                Wunschliste
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -227,169 +271,317 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
         ) : null}
 
         <form onSubmit={handleSubmit}>
-          <div className="form-grid">
-            <div className="field full">
-              <label className="label">Titel *</label>
+          {/* BOXSET NAME zuerst */}
+          {entryType === 'boxset' ? (
+            <div className="field" style={{ marginBottom: 14 }}>
+              <label className="label">Name der Filmbox *</label>
               <input
                 className="input"
+                placeholder="z. B. Indiana Jones 1–4 oder Matrix Trilogie"
                 value={form.title}
                 onChange={(e) => handleChange('title', e.target.value)}
-                required
+                autoFocus={!isEditing}
               />
             </div>
+          ) : null}
 
-            <div className="field">
-              <label className="label">Liste</label>
-              <select
-                className="select"
-                value={form.listType}
-                onChange={(e) => handleChange('listType', e.target.value)}
-              >
-                <option value="collection">Sammlung (im Besitz)</option>
-                <option value="wishlist">Wunschliste</option>
-              </select>
-            </div>
+          {/* TMDb / IMDb Suche */}
+          {!isEditing ? (
+            <div className="imdb-search-wrap" style={{ marginBottom: 14 }}>
+              <label className="label" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span>
+                  {entryType === 'boxset'
+                    ? 'Filme für die Box suchen & anklicken'
+                    : 'Film in TMDb / IMDb suchen'}
+                </span>
+                {loadingDetail ? (
+                  <span style={{ color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Loader2 size={12} className="spin" /> Lädt…
+                  </span>
+                ) : null}
+              </label>
 
-            <div className="field">
-              <label className="label">Disc-Format</label>
-              <select
-                className="select"
-                value={form.format}
-                onChange={(e) => handleChange('format', e.target.value)}
-              >
-                <option value="4K UHD">4K UHD</option>
-                <option value="Blu-ray">Blu-ray</option>
-                <option value="DVD">DVD</option>
-                <option value="Boxset">Boxset</option>
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="label">Edition</label>
-              <select
-                className="select"
-                value={form.edition || 'Standard'}
-                onChange={(e) => handleChange('edition', e.target.value)}
-              >
-                <option value="Standard">Standard</option>
-                <option value="Steelbook">Steelbook</option>
-                <option value="Mediabook">Mediabook</option>
-                <option value="Collector">Collector</option>
-                <option value="Boxset">Boxset</option>
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="label">Erscheinungsjahr</label>
-              <input
-                className="input"
-                type="number"
-                value={form.year}
-                onChange={(e) => handleChange('year', e.target.value)}
-                placeholder="2024"
-              />
-            </div>
-
-            <div className="field">
-              <label className="label">IMDb-ID</label>
-              <input
-                className="input"
-                value={form.imdbId || ''}
-                onChange={(e) => handleChange('imdbId', e.target.value)}
-                placeholder="tt15239678"
-              />
-            </div>
-
-            <div className="field">
-              <label className="label">IMDb-Bewertung</label>
-              <input
-                className="input"
-                type="number"
-                step="0.1"
-                min="0"
-                max="10"
-                value={form.imdbRating}
-                onChange={(e) => handleChange('imdbRating', e.target.value)}
-                placeholder="8.5"
-              />
-            </div>
-
-            <div className="field">
-              <label className="label">Tonformat</label>
-              <input
-                className="input"
-                value={form.audioFormat || ''}
-                onChange={(e) => handleChange('audioFormat', e.target.value)}
-                placeholder="Dolby Atmos"
-              />
-            </div>
-
-            {form.listType === 'collection' ? (
-              <div className="field">
-                <label className="label">Regal / Standort</label>
+              <div className="search-box" style={{ maxWidth: 'none' }}>
+                <Search size={15} />
                 <input
-                  className="input"
-                  value={form.shelfLocation || ''}
-                  onChange={(e) => handleChange('shelfLocation', e.target.value)}
-                  placeholder="Regal A · Fach 1"
+                  className="input search-input"
+                  placeholder={
+                    entryType === 'boxset'
+                      ? 'z. B. Matrix, Reloaded, Revolutions…'
+                      : 'z. B. Oppenheimer, Dune, Heat…'
+                  }
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  autoFocus={entryType === 'single'}
                 />
               </div>
-            ) : (
-              <>
-                <div className="field">
-                  <label className="label">Priorität</label>
-                  <select
-                    className="select"
-                    value={form.priority}
-                    onChange={(e) => handleChange('priority', e.target.value)}
-                  >
-                    <option value="high">Hoch</option>
-                    <option value="medium">Mittel</option>
-                    <option value="low">Niedrig</option>
-                  </select>
+
+              {searching ? (
+                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Loader2 size={13} className="spin" /> Suche…
                 </div>
-                <div className="field">
-                  <label className="label">Zielpreis (€)</label>
+              ) : searchResults.length > 0 ? (
+                <div className="imdb-results">
+                  {searchResults.map((item) => (
+                    <button
+                      key={item.lookupId || item.imdbId || item.tmdbId}
+                      type="button"
+                      className="imdb-item"
+                      onClick={() =>
+                        entryType === 'boxset' ? handleAddToBox(item) : handleSelectSingle(item)
+                      }
+                    >
+                      <div className="imdb-thumb">
+                        {item.poster ? <img src={item.poster} alt={item.title} /> : <Film size={14} />}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                          {item.title}{' '}
+                          {item.year ? (
+                            <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                              ({item.year})
+                            </span>
+                          ) : null}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.actors || '—'}
+                        </div>
+                      </div>
+                      <span className="badge badge-gold" style={{ fontSize: 10.5 }}>
+                        {entryType === 'boxset' ? (
+                          <>
+                            <Plus size={10} /> Rein
+                          </>
+                        ) : (
+                          'Auswählen'
+                        )}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Kompakte Vorschau für ausgewählten Einzelfilm */}
+          {entryType === 'single' && form.title && !isEditing ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 14,
+                padding: 12,
+                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 12,
+                marginBottom: 14,
+              }}
+            >
+              <div className="imdb-thumb" style={{ width: 46, height: 68, borderRadius: 7 }}>
+                {form.posterUrl ? <img src={form.posterUrl} alt={form.title} /> : <Film size={18} />}
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 15, fontWeight: 600 }}>{form.title}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
+                  <span>{form.year || '—'}</span>
+                  {form.imdbRating ? (
+                    <span style={{ color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <Star size={11} fill="#eab308" color="#eab308" />
+                      {Number(form.imdbRating).toFixed(1)}
+                    </span>
+                  ) : null}
+                  <span className="badge badge-uhd" style={{ fontSize: 10 }}>4K UHD</span>
+                </div>
+                {form.director ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Regie: {form.director}
+                  </div>
+                ) : null}
+              </div>
+              <Check size={18} color="#34d399" />
+            </div>
+          ) : null}
+
+          {/* Enthaltene Filme Liste für neue Filmbox */}
+          {entryType === 'boxset' && !isEditing ? (
+            <div style={{ marginBottom: 14 }}>
+              <div className="label" style={{ marginBottom: 6 }}>
+                Filme in dieser Box ({boxItems.length})
+              </div>
+              {boxItems.length === 0 ? (
+                <div className="hint-box" style={{ fontSize: 12 }}>
+                  Suche oben nach jedem Teil und klicke auf <strong>+ Rein</strong>.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                  {boxItems.map((b) => (
+                    <div
+                      key={b._key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '6px 9px',
+                        background: 'rgba(255,255,255,0.03)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 9,
+                      }}
+                    >
+                      <div className="imdb-thumb" style={{ width: 28, height: 42 }}>
+                        {b.posterUrl ? <img src={b.posterUrl} alt={b.title} /> : <Film size={12} />}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {b.title}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {b.year || '—'} {b.imdbId ? `· ${b.imdbId}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: 5 }}
+                        onClick={() => handleRemoveBoxItem(b._key)}
+                        aria-label="Entfernen"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* Optionale Details eingeklappt (Weniger ist mehr!) */}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ paddingLeft: 0, color: 'var(--text-secondary)' }}
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {showAdvanced ? 'Weniger Optionen' : 'Weitere Optionen (Edition, Notiz, Zielpreis…)'}
+          </button>
+
+          {showAdvanced ? (
+            <div className="form-grid" style={{ marginTop: 12 }}>
+              {entryType === 'single' ? (
+                <div className="field full">
+                  <label className="label">Titel</label>
                   <input
                     className="input"
-                    type="number"
-                    step="0.01"
-                    value={form.targetPrice}
-                    onChange={(e) => handleChange('targetPrice', e.target.value)}
-                    placeholder="24.99"
+                    value={form.title}
+                    onChange={(e) => handleChange('title', e.target.value)}
                   />
                 </div>
-              </>
-            )}
+              ) : null}
 
-            <div className="field full">
-              <label className="label">Notizen</label>
-              <textarea
-                className="textarea"
-                value={form.notes || ''}
-                onChange={(e) => handleChange('notes', e.target.value)}
-                placeholder="Edition-Details, Bildqualität, Bemerkungen…"
-              />
-            </div>
+              {isEditing ? (
+                <div className="field">
+                  <label className="label">Liste</label>
+                  <select
+                    className="select"
+                    value={form.listType}
+                    onChange={(e) => handleChange('listType', e.target.value)}
+                  >
+                    <option value="collection">Sammlung</option>
+                    <option value="wishlist">Wunschliste</option>
+                  </select>
+                </div>
+              ) : null}
 
-            <div className="field full">
-              <label className="checkbox-row">
+              <div className="field">
+                <label className="label">Edition</label>
+                <select
+                  className="select"
+                  value={entryType === 'boxset' ? 'Boxset' : form.edition || 'Standard'}
+                  onChange={(e) => handleChange('edition', e.target.value)}
+                  disabled={entryType === 'boxset'}
+                >
+                  <option value="Standard">Standard</option>
+                  <option value="Steelbook">Steelbook</option>
+                  <option value="Mediabook">Mediabook</option>
+                  <option value="Collector">Collector</option>
+                  <option value="Boxset">Boxset</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="label">Tonformat</label>
                 <input
-                  type="checkbox"
-                  checked={form.watched}
-                  onChange={(e) => handleChange('watched', e.target.checked)}
+                  className="input"
+                  value={form.audioFormat || ''}
+                  onChange={(e) => handleChange('audioFormat', e.target.value)}
+                  placeholder="Dolby Atmos"
                 />
-                Bereits gesehen
-              </label>
+              </div>
+
+              {form.listType === 'collection' ? (
+                <div className="field">
+                  <label className="label">Regal / Standort</label>
+                  <input
+                    className="input"
+                    value={form.shelfLocation || ''}
+                    onChange={(e) => handleChange('shelfLocation', e.target.value)}
+                    placeholder="Regal A · Fach 1"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="field">
+                    <label className="label">Priorität</label>
+                    <select
+                      className="select"
+                      value={form.priority}
+                      onChange={(e) => handleChange('priority', e.target.value)}
+                    >
+                      <option value="high">Hoch</option>
+                      <option value="medium">Mittel</option>
+                      <option value="low">Niedrig</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="label">Zielpreis (€)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      step="0.01"
+                      value={form.targetPrice}
+                      onChange={(e) => handleChange('targetPrice', e.target.value)}
+                      placeholder="24.99"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="field full">
+                <label className="label">Notizen</label>
+                <textarea
+                  className="textarea"
+                  value={form.notes || ''}
+                  onChange={(e) => handleChange('notes', e.target.value)}
+                  placeholder="Kurze Bemerkung zur Disc oder Edition…"
+                />
+              </div>
             </div>
-          </div>
+          ) : null}
 
           <div className="form-footer">
             <button className="btn btn-secondary" type="button" onClick={onClose}>
               Abbrechen
             </button>
             <button className="btn btn-primary" type="submit" disabled={saving}>
-              {saving ? 'Speichert…' : isEditing ? 'Speichern' : 'Hinzufügen'}
+              {saving
+                ? 'Speichert…'
+                : isEditing
+                  ? 'Speichern'
+                  : entryType === 'boxset'
+                    ? `Filmbox speichern${boxItems.length ? ` (${boxItems.length})` : ''}`
+                    : form.listType === 'wishlist'
+                      ? 'Auf Wunschliste'
+                      : 'Zur Sammlung'}
             </button>
           </div>
         </form>

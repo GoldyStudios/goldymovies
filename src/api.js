@@ -109,4 +109,26 @@ export const api = {
 
   getSystemVersion: (refresh = false) =>
     request(`/api/system/version${refresh ? '?refresh=1' : ''}`),
+
+  getBackups: () => request('/api/system/backups'),
+
+  createBackup: () =>
+    request('/api/system/backups', {
+      method: 'POST',
+    }),
+
+  restoreBackup: (filename) =>
+    request(`/api/system/backups/${encodeURIComponent(filename)}/restore`, {
+      method: 'POST',
+    }),
+
+  runMigrations: () =>
+    request('/api/system/migrate', {
+      method: 'POST',
+    }),
+
+  runUpdate: () =>
+    request('/api/system/update', {
+      method: 'POST',
+    }),
 };

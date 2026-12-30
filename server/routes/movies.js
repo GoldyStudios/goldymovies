@@ -275,7 +275,29 @@ router.post('/movies', (req, res) => {
     );
 
   const created = db.prepare('SELECT * FROM movies WHERE id = ?').get(result.lastInsertRowid);
-  res.status(201).json(toMovieResponse(created));
+
+  // Wenn beim Erstellen einer Box direkt Einzelfilme mitgegeben wurden, in einem Zug anlegen
+  if (Array.isArray(body.boxsetItems) && body.boxsetItems.length > 0) {
+    const insertItem = db.prepare(
+      `INSERT INTO boxset_items (boxset_id, title, year, imdb_id, poster_url, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    body.boxsetItems.forEach((item, idx) => {
+      const itemTitle = cleanOptionalText(item?.title);
+      if (!itemTitle) return;
+      insertItem.run(
+        result.lastInsertRowid,
+        itemTitle,
+        cleanOptionalNumber(item?.year),
+        cleanOptionalText(item?.imdbId),
+        cleanOptionalText(item?.posterUrl),
+        idx + 1
+      );
+    });
+  }
+
+  const [withItems] = attachBoxsetItems([toMovieResponse(created)]);
+  res.status(201).json(withItems);
 });
 
 // PATCH /api/movies/:id

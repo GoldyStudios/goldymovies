@@ -279,3 +279,246 @@ export function getEffectiveConfig() {
     jellyfinApiKey: (dbJfKey || config.jellyfinApiKey || '').trim(),
   };
 }
+
+// ---------- Backup & Non-Destructive Migration System ----------
+
+export const BACKUPS_DIR = path.join(path.dirname(config.dbPath), 'backups');
+fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+
+function safeTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+export function createBackup(reason = 'manual') {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+
+  const safeReason = String(reason).replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'manual';
+  const filename = `bluray-backup-${safeTimestamp()}-${safeReason}.db`;
+  const destPath = path.join(BACKUPS_DIR, filename);
+
+  fs.copyFileSync(config.dbPath, destPath);
+  const stat = fs.statSync(destPath);
+
+  return {
+    filename,
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString(),
+    reason: safeReason,
+  };
+}
+
+export function listBackups() {
+  if (!fs.existsSync(BACKUPS_DIR)) return [];
+  return fs
+    .readdirSync(BACKUPS_DIR)
+    .filter((name) => name.endsWith('.db') && !name.includes('..'))
+    .map((filename) => {
+      const stat = fs.statSync(path.join(BACKUPS_DIR, filename));
+      return {
+        filename,
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function getBackupFilePath(filename) {
+  const clean = path.basename(String(filename || ''));
+  if (!clean || !clean.endsWith('.db')) return null;
+  const fullPath = path.join(BACKUPS_DIR, clean);
+  if (!fs.existsSync(fullPath)) return null;
+  return fullPath;
+}
+
+// Additiv, idempotent und niemals destruktiv (löscht niemals bestehende Filme!)
+const MIGRATIONS = [
+  {
+    version: 1,
+    name: 'baseline_movies_settings_cache',
+    up: (database) => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS movies (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          original_title TEXT,
+          year INTEGER,
+          imdb_id TEXT,
+          imdb_rating REAL,
+          imdb_votes TEXT,
+          runtime_minutes INTEGER,
+          genre TEXT,
+          director TEXT,
+          actors TEXT,
+          plot TEXT,
+          poster_url TEXT,
+          list_type TEXT NOT NULL CHECK(list_type IN ('collection', 'wishlist')) DEFAULT 'collection',
+          format TEXT NOT NULL DEFAULT '4K UHD',
+          edition TEXT,
+          audio_format TEXT,
+          shelf_location TEXT,
+          priority TEXT CHECK(priority IN ('high', 'medium', 'low')) DEFAULT 'medium',
+          target_price REAL,
+          watched INTEGER NOT NULL DEFAULT 0,
+          personal_rating REAL,
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_movies_list_type ON movies(list_type);
+        CREATE INDEX IF NOT EXISTS idx_movies_imdb_id ON movies(imdb_id);
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS imdb_cache (
+          imdb_id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          cached_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `);
+    },
+  },
+  {
+    version: 2,
+    name: 'boxset_items_table',
+    up: (database) => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS boxset_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          boxset_id INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          year INTEGER,
+          imdb_id TEXT,
+          poster_url TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (boxset_id) REFERENCES movies(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_boxset_items_boxset_id ON boxset_items(boxset_id);
+      `);
+    },
+  },
+];
+
+export function runMigrations() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  const appliedRows = db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC').all();
+  const appliedSet = new Set(appliedRows.map((r) => r.version));
+  const pending = MIGRATIONS.filter((m) => !appliedSet.has(m.version));
+
+  let backupCreated = null;
+  const newlyApplied = [];
+
+  if (pending.length > 0) {
+    // Vor jeder neuen Schema-Migration automatisch ein Sicherheitsbackup anlegen
+    const movieCount = db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0;
+    if (movieCount > 0) {
+      backupCreated = createBackup('pre-migration');
+    }
+
+    for (const mig of pending) {
+      db.exec('BEGIN');
+      try {
+        mig.up(db);
+        db.prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)').run(mig.version, mig.name);
+        db.exec('COMMIT');
+        newlyApplied.push({ version: mig.version, name: mig.name });
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  }
+
+  const allApplied = db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC').all();
+  return {
+    currentSchemaVersion: allApplied.length ? allApplied[allApplied.length - 1].version : 0,
+    latestSchemaVersion: MIGRATIONS[MIGRATIONS.length - 1].version,
+    applied: allApplied,
+    newlyApplied,
+    backupCreated,
+  };
+}
+
+export function getMigrationStatus() {
+  const applied = db
+    .prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC')
+    .all();
+  const appliedSet = new Set(applied.map((r) => r.version));
+  const pending = MIGRATIONS.filter((m) => !appliedSet.has(m.version)).map((m) => ({
+    version: m.version,
+    name: m.name,
+  }));
+
+  return {
+    currentSchemaVersion: applied.length ? applied[applied.length - 1].version : 0,
+    latestSchemaVersion: MIGRATIONS[MIGRATIONS.length - 1].version,
+    applied,
+    pending,
+    movieCount: db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0,
+    boxsetItemCount: db.prepare('SELECT COUNT(*) as c FROM boxset_items').get()?.c || 0,
+  };
+}
+
+export function restoreBackup(filename) {
+  const srcPath = getBackupFilePath(filename);
+  if (!srcPath) {
+    throw new Error('Backup-Datei nicht gefunden.');
+  }
+
+  // Immer erst den aktuellen Stand sichern, bevor wiederhergestellt wird
+  const safetyBackup = createBackup('pre-restore');
+
+  // Sauber alle Tabellen über ATTACH ersetzen, damit offene DB-Verbindungen weiterlaufen
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec(`ATTACH DATABASE '${srcPath.replace(/'/g, "''")}' AS bak;`);
+  try {
+    db.exec('BEGIN');
+    const tables = ['movies', 'boxset_items', 'settings', 'imdb_cache'];
+    for (const tbl of tables) {
+      const existsInBak = db
+        .prepare("SELECT name FROM bak.sqlite_master WHERE type='table' AND name = ?")
+        .get(tbl);
+      if (!existsInBak) continue;
+
+      const bakCols = db
+        .prepare(`PRAGMA bak.table_info(${tbl})`)
+        .all()
+        .map((c) => c.name);
+      const mainCols = db
+        .prepare(`PRAGMA main.table_info(${tbl})`)
+        .all()
+        .map((c) => c.name);
+      const common = bakCols.filter((c) => mainCols.includes(c));
+      if (!common.length) continue;
+
+      const colList = common.join(', ');
+      db.exec(`DELETE FROM main.${tbl};`);
+      db.exec(`INSERT INTO main.${tbl} (${colList}) SELECT ${colList} FROM bak.${tbl};`);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('DETACH DATABASE bak;');
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  }
+
+  const migrationResult = runMigrations();
+  return { safetyBackup, migrationResult };
+}
+
+// Beim Serverstart sofort non-destruktiv migrieren
+runMigrations();

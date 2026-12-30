@@ -237,7 +237,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
         </div>
       ) : mode === 'movies' ? (
         <>
-          <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <section className="kpi-grid kpi-grid-3">
             <div className="kpi-card">
               <div className="kpi-icon blue">
                 <HardDrive size={19} />
@@ -580,7 +580,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
         </>
       ) : (
         <>
-          <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <section className="kpi-grid kpi-grid-3">
             <div className="kpi-card">
               <div className="kpi-icon blue">
                 <HardDrive size={19} />
