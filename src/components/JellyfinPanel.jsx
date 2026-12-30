@@ -427,6 +427,19 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
               ? `${jellyfinStatus.serverName || 'Jellyfin'} · Nur Lesen`
               : 'Nicht verbunden'}
           </button>
+
+          {isConnected && jellyfinStatus?.webUrl ? (
+            <a
+              href={jellyfinStatus.webUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-primary btn-sm"
+              title="Jellyfin im neuen Tab öffnen"
+            >
+              <ExternalLink size={13} />
+              Jellyfin öffnen
+            </a>
+          ) : null}
         </div>
       </div>
 

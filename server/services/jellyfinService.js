@@ -141,6 +141,11 @@ async function jellyfinFetch(url, apiKey = '', timeoutMs = 8000) {
   }
 }
 
+export function formatDisplayPath(filePath) {
+  if (!filePath) return null;
+  return String(filePath).replace(/^\/?mnt\/nas-jelly(?:fin)?(?=\/|$)/i, '/UHD');
+}
+
 function mapJellyfinItem(item, jellyfinUrl) {
   const mediaSource = Array.isArray(item.MediaSources) ? item.MediaSources[0] : null;
   const streams = Array.isArray(mediaSource?.MediaStreams)
@@ -153,7 +158,7 @@ function mapJellyfinItem(item, jellyfinUrl) {
   const audioTracks = formatAudioTracks(streams);
 
   const fileSizeBytes = Number(mediaSource?.Size) || 0;
-  const filePath = item.Path || mediaSource?.Path || null;
+  const filePath = formatDisplayPath(item.Path || mediaSource?.Path || null);
   const bitrateMbps = videoStream?.BitRate
     ? Number((videoStream.BitRate / 1_000_000).toFixed(1))
     : mediaSource?.Bitrate
@@ -242,6 +247,7 @@ export async function getJellyfinStatus({ jellyfinUrl, jellyfinApiKey }) {
       serverName: publicInfo.ServerName || 'Jellyfin',
       version: publicInfo.Version || null,
       movieCount: Number(countRes.TotalRecordCount) || 0,
+      webUrl: `${jellyfinUrl}/web/index.html`,
       message: 'Verbunden',
     };
   } catch (err) {
@@ -446,7 +452,7 @@ async function fetchAllJellyfinSeries({ jellyfinUrl, jellyfinApiKey }, forceRefr
       imdbId,
       imdbUrl: imdbId ? `https://www.imdb.com/title/${imdbId}/` : null,
       communityRating: s.CommunityRating ? Number(s.CommunityRating.toFixed(1)) : null,
-      path: s.Path || null,
+      path: formatDisplayPath(s.Path || null),
       posterUrl: s.ImageTags?.Primary
         ? `${jellyfinUrl}/Items/${s.Id}/Images/Primary?maxWidth=300&quality=88`
         : null,

@@ -1,6 +1,6 @@
 {
   "name": "goldymovies",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "description": "Minimalistisches Blu-ray Sammlung, Wunschliste, IMDb & Jellyfin Dashboard",
   "type": "module",
