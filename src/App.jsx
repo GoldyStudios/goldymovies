@@ -24,8 +24,7 @@ import { SettingsModal } from './components/SettingsModal.jsx';
 const FORMAT_FILTERS = [
   { key: 'all', label: 'Alle', Icon: null },
   { key: '4K UHD', label: '4K UHD', Icon: Sparkles },
-  { key: 'Blu-ray', label: 'Blu-ray', Icon: Disc3 },
-  { key: 'Boxset', label: 'Boxset', Icon: Layers },
+  { key: 'Boxset', label: 'Boxsets', Icon: Layers },
 ];
 
 export default function App() {
@@ -426,6 +425,10 @@ export default function App() {
           onToggleWatched={handleToggleWatched}
           onRefreshImdb={handleRefreshImdb}
           onCheckJellyfin={handleCheckJellyfin}
+          onMovieUpdated={(updated) => {
+            setSelectedMovie(updated);
+            loadMovies();
+          }}
         />
       ) : null}
 

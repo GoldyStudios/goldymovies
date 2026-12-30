@@ -61,6 +61,17 @@ export const api = {
       method: 'DELETE',
     }),
 
+  addBoxsetItem: (boxsetId, payload) =>
+    request(`/api/movies/${boxsetId}/items`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeBoxsetItem: (boxsetId, itemId) =>
+    request(`/api/movies/${boxsetId}/items/${itemId}`, {
+      method: 'DELETE',
+    }),
+
   searchImdb: (query) => request(`/api/imdb/search?q=${encodeURIComponent(query)}`),
 
   getImdbTitle: (imdbId, refresh = false) =>

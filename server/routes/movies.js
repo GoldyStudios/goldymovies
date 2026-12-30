@@ -14,6 +14,55 @@ const ALLOWED_SORTS = {
   priority_desc: "CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, lower(title) ASC",
 };
 
+function toBoxsetItemResponse(row) {
+  return {
+    id: row.id,
+    boxsetId: row.boxset_id,
+    title: row.title,
+    year: row.year,
+    imdbId: row.imdb_id,
+    imdbUrl: row.imdb_id ? `https://www.imdb.com/title/${row.imdb_id}/` : null,
+    posterUrl: row.poster_url,
+    sortOrder: row.sort_order,
+  };
+}
+
+function attachBoxsetItems(movies, searchTerm = '') {
+  if (!movies.length) return [];
+  const ids = movies.map((m) => m.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const itemRows = db
+    .prepare(
+      `SELECT * FROM boxset_items WHERE boxset_id IN (${placeholders}) ORDER BY sort_order ASC, year ASC, id ASC`
+    )
+    .all(...ids);
+
+  const grouped = new Map();
+  for (const row of itemRows) {
+    if (!grouped.has(row.boxset_id)) grouped.set(row.boxset_id, []);
+    grouped.get(row.boxset_id).push(toBoxsetItemResponse(row));
+  }
+
+  const q = String(searchTerm || '').trim().toLowerCase();
+
+  return movies.map((m) => {
+    const boxsetItems = grouped.get(m.id) || [];
+    const matchedBoxsetItem = q
+      ? boxsetItems.find(
+          (it) =>
+            (it.title || '').toLowerCase().includes(q) ||
+            (it.imdbId || '').toLowerCase().includes(q)
+        ) || null
+      : null;
+
+    return {
+      ...m,
+      boxsetItems,
+      matchedBoxsetItem,
+    };
+  });
+}
+
 function toMovieResponse(row) {
   if (!row) return null;
   return {
@@ -66,6 +115,7 @@ router.get('/stats', (_req, res) => {
         SUM(CASE WHEN list_type = 'collection' THEN 1 ELSE 0 END) AS collection_count,
         SUM(CASE WHEN list_type = 'wishlist' THEN 1 ELSE 0 END) AS wishlist_count,
         SUM(CASE WHEN list_type = 'collection' AND format = '4K UHD' THEN 1 ELSE 0 END) AS uhd_count,
+        SUM(CASE WHEN list_type = 'collection' AND (format = 'Boxset' OR edition = 'Boxset') THEN 1 ELSE 0 END) AS boxset_count,
         SUM(CASE WHEN list_type = 'collection' AND watched = 1 THEN 1 ELSE 0 END) AS watched_count,
         ROUND(AVG(CASE WHEN list_type = 'collection' AND imdb_rating IS NOT NULL THEN imdb_rating END), 1) AS avg_imdb_rating,
         COALESCE(SUM(CASE WHEN list_type = 'collection' THEN runtime_minutes ELSE 0 END), 0) AS total_runtime_minutes,
@@ -78,6 +128,7 @@ router.get('/stats', (_req, res) => {
     collectionCount: summary.collection_count || 0,
     wishlistCount: summary.wishlist_count || 0,
     uhdCount: summary.uhd_count || 0,
+    boxsetCount: summary.boxset_count || 0,
     watchedCount: summary.watched_count || 0,
     avgImdbRating: summary.avg_imdb_rating || null,
     totalRuntimeMinutes: summary.total_runtime_minutes || 0,
@@ -97,23 +148,28 @@ router.get('/movies', (req, res) => {
   }
 
   if (format && format !== 'all') {
-    clauses.push('format = ?');
-    params.push(String(format));
+    if (format === 'Boxset') {
+      clauses.push("(format = 'Boxset' OR edition = 'Boxset')");
+    } else {
+      clauses.push('format = ?');
+      params.push(String(format));
+    }
   }
 
-  if (search && String(search).trim()) {
-    const pattern = `%${String(search).trim().toLowerCase()}%`;
+  const searchStr = search && String(search).trim() ? String(search).trim() : '';
+  if (searchStr) {
+    const pattern = `%${searchStr.toLowerCase()}%`;
     clauses.push(
-      "(lower(title) LIKE ? OR lower(COALESCE(original_title, '')) LIKE ? OR lower(COALESCE(director, '')) LIKE ? OR lower(COALESCE(genre, '')) LIKE ? OR lower(COALESCE(imdb_id, '')) LIKE ? OR lower(COALESCE(notes, '')) LIKE ?)"
+      `(lower(title) LIKE ? OR lower(COALESCE(original_title, '')) LIKE ? OR lower(COALESCE(director, '')) LIKE ? OR lower(COALESCE(genre, '')) LIKE ? OR lower(COALESCE(imdb_id, '')) LIKE ? OR lower(COALESCE(notes, '')) LIKE ? OR EXISTS (SELECT 1 FROM boxset_items bi WHERE bi.boxset_id = movies.id AND (lower(bi.title) LIKE ? OR lower(COALESCE(bi.imdb_id, '')) LIKE ?)))`
     );
-    params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+    params.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
   }
 
   const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const orderSql = ALLOWED_SORTS[sort] || ALLOWED_SORTS.created_desc;
 
   const rows = db.prepare(`SELECT * FROM movies ${whereSql} ORDER BY ${orderSql}`).all(...params);
-  res.json({ items: rows.map(toMovieResponse) });
+  res.json({ items: attachBoxsetItems(rows.map(toMovieResponse), searchStr) });
 });
 
 // GET /api/movies/:id
@@ -122,7 +178,56 @@ router.get('/movies/:id', (req, res) => {
   if (!row) {
     return res.status(404).json({ error: 'Film nicht gefunden.' });
   }
-  res.json(toMovieResponse(row));
+  const [withItems] = attachBoxsetItems([toMovieResponse(row)]);
+  res.json(withItems);
+});
+
+// POST /api/movies/:id/items  -> Film in ein Boxset hinzufügen
+router.post('/movies/:id/items', (req, res) => {
+  const boxsetId = Number(req.params.id);
+  const parent = db.prepare('SELECT id FROM movies WHERE id = ?').get(boxsetId);
+  if (!parent) {
+    return res.status(404).json({ error: 'Boxset nicht gefunden.' });
+  }
+
+  const body = req.body || {};
+  const title = cleanOptionalText(body.title);
+  if (!title) {
+    return res.status(400).json({ error: 'Ein Filmtitel ist erforderlich.' });
+  }
+
+  const maxRow = db
+    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM boxset_items WHERE boxset_id = ?')
+    .get(boxsetId);
+
+  db.prepare(
+    `INSERT INTO boxset_items (boxset_id, title, year, imdb_id, poster_url, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    boxsetId,
+    title,
+    cleanOptionalNumber(body.year),
+    cleanOptionalText(body.imdbId),
+    cleanOptionalText(body.posterUrl),
+    (maxRow?.max_order || 0) + 1
+  );
+
+  const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
+  const [withItems] = attachBoxsetItems([toMovieResponse(updatedParent)]);
+  res.status(201).json(withItems);
+});
+
+// DELETE /api/movies/:id/items/:itemId  -> Film aus einem Boxset entfernen
+router.delete('/movies/:id/items/:itemId', (req, res) => {
+  const boxsetId = Number(req.params.id);
+  const itemId = Number(req.params.itemId);
+  db.prepare('DELETE FROM boxset_items WHERE id = ? AND boxset_id = ?').run(itemId, boxsetId);
+  const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
+  if (!updatedParent) {
+    return res.status(404).json({ error: 'Boxset nicht gefunden.' });
+  }
+  const [withItems] = attachBoxsetItems([toMovieResponse(updatedParent)]);
+  res.json(withItems);
 });
 
 // POST /api/movies

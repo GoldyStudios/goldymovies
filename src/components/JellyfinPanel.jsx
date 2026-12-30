@@ -456,7 +456,9 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                                 }`}
                               >
                                 {item.localStatus.listType === 'collection'
-                                  ? `Auch auf ${item.localStatus.format}`
+                                  ? item.localStatus.boxsetTitle
+                                    ? `In Boxset „${item.localStatus.boxsetTitle}“`
+                                    : `Auch auf ${item.localStatus.format}`
                                   : 'Auf Wunschliste'}
                               </span>
                             ) : null}

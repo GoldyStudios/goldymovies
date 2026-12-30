@@ -29,7 +29,7 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt install -y nodejs
 
 # Repository klonen
-git clone <DEINE-REPO-URL> /opt/bluray-dashboard
+git clone -b main https://github.com/GoldyStudios/goldymovies.git /opt/bluray-dashboard
 cd /opt/bluray-dashboard
 
 # .env anlegen und ausfüllen (TMDb-Key, Jellyfin-URL & Read-Only-API-Key)

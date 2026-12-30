@@ -15,7 +15,10 @@ function getFormatMeta(format) {
 }
 
 export function MovieCard({ movie, onClick }) {
-  const fmt = getFormatMeta(movie.format);
+  const isBoxset = movie.edition === 'Boxset' || movie.format === 'Boxset' || (movie.boxsetItems?.length || 0) > 0;
+  const fmt = isBoxset
+    ? { cls: 'badge-boxset', Icon: Layers, label: movie.boxsetItems?.length ? `Boxset · ${movie.boxsetItems.length}` : 'Boxset' }
+    : getFormatMeta(movie.format);
   const FormatIcon = fmt.Icon;
   const priority = PRIORITY_MAP[movie.priority] || PRIORITY_MAP.medium;
   const isSteelbook = movie.edition === 'Steelbook';
@@ -74,13 +77,28 @@ export function MovieCard({ movie, onClick }) {
             <CheckCircle2 size={13} color="#34d399" title="Gesehen" />
           ) : null}
         </div>
+        {movie.matchedBoxsetItem ? (
+          <div
+            className="badge badge-gold"
+            style={{ marginTop: 4, fontSize: 10.5, padding: '2px 7px', width: 'fit-content', maxWidth: '100%' }}
+            title={`Enthält: ${movie.matchedBoxsetItem.title}`}
+          >
+            <Layers size={10} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {movie.matchedBoxsetItem.title}
+            </span>
+          </div>
+        ) : null}
       </div>
     </button>
   );
 }
 
 export function MovieRow({ movie, onClick }) {
-  const fmt = getFormatMeta(movie.format);
+  const isBoxset = movie.edition === 'Boxset' || movie.format === 'Boxset' || (movie.boxsetItems?.length || 0) > 0;
+  const fmt = isBoxset
+    ? { cls: 'badge-boxset', Icon: Layers, label: movie.boxsetItems?.length ? `Boxset · ${movie.boxsetItems.length}` : 'Boxset' }
+    : getFormatMeta(movie.format);
   const FormatIcon = fmt.Icon;
 
   return (

@@ -53,6 +53,20 @@ db.exec(`
     payload TEXT NOT NULL,
     cached_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS boxset_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    boxset_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    year INTEGER,
+    imdb_id TEXT,
+    poster_url TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (boxset_id) REFERENCES movies(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_boxset_items_boxset_id ON boxset_items(boxset_id);
 `);
 
 const SEED_MOVIES = [

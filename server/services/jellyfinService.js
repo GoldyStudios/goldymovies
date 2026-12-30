@@ -73,6 +73,18 @@ function findLocalMatch(imdbId, title, year) {
       .prepare('SELECT id, list_type, format, title FROM movies WHERE imdb_id = ? LIMIT 1')
       .get(imdbId);
     if (byImdb) return byImdb;
+
+    const byBoxImdb = db
+      .prepare(
+        `SELECT m.id, m.list_type, m.format, m.title, bi.title AS item_title
+         FROM boxset_items bi
+         JOIN movies m ON m.id = bi.boxset_id
+         WHERE bi.imdb_id = ? LIMIT 1`
+      )
+      .get(imdbId);
+    if (byBoxImdb) {
+      return { ...byBoxImdb, boxsetTitle: byBoxImdb.title };
+    }
   }
 
   if (title) {
@@ -85,6 +97,18 @@ function findLocalMatch(imdbId, title, year) {
       )
       .get(...(year ? [normalized, Number(year)] : [normalized]));
     if (byTitle) return byTitle;
+
+    const byBoxTitle = db
+      .prepare(
+        `SELECT m.id, m.list_type, m.format, m.title, bi.title AS item_title
+         FROM boxset_items bi
+         JOIN movies m ON m.id = bi.boxset_id
+         WHERE lower(bi.title) = ? LIMIT 1`
+      )
+      .get(normalized);
+    if (byBoxTitle) {
+      return { ...byBoxTitle, boxsetTitle: byBoxTitle.title };
+    }
   }
 
   return null;
@@ -181,6 +205,7 @@ function mapJellyfinItem(item, jellyfinUrl) {
           id: localMatch.id,
           listType: localMatch.list_type,
           format: localMatch.format,
+          boxsetTitle: localMatch.boxsetTitle || null,
         }
       : null,
   };
