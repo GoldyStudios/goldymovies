@@ -250,9 +250,11 @@ router.post('/update', async (_req, res) => {
       tempDbCopy = null;
     }
 
-    // 6. Neue Abhängigkeiten & Build
-    await execFileAsync('npm', ['ci'], { cwd: rootDir, timeout: 120000 });
-    await execFileAsync('npm', ['run', 'build'], { cwd: rootDir, timeout: 120000 });
+    // 6. Alle Abhängigkeiten inkl. devDependencies (vite!) installieren & Frontend bauen
+    //    --include=dev ist wichtig, da systemd mit NODE_ENV=production läuft und npm ci sonst vite überspringt!
+    const buildEnv = { ...process.env, NODE_ENV: 'development' };
+    await execFileAsync('npm', ['ci', '--include=dev'], { cwd: rootDir, env: buildEnv, timeout: 120000 });
+    await execFileAsync('npm', ['run', 'build'], { cwd: rootDir, env: buildEnv, timeout: 120000 });
 
     // 7. Non-destruktive Migrationen auf den erhaltenen Daten ausführen
     const migrationResult = runMigrations();

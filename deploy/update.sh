@@ -26,8 +26,8 @@ if [ -f data/.update-preserve.db ]; then
   rm -f data/.update-preserve.db
 fi
 
-echo "→ Installiere Abhängigkeiten…"
-npm ci
+echo "→ Installiere Abhängigkeiten (inkl. Build-Tools)…"
+npm ci --include=dev
 
 echo "→ Baue React-Frontend…"
 npm run build
