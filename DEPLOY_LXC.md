@@ -11,7 +11,7 @@ Dieses Projekt ist für **minimalen Idle-Verbrauch** optimiert:
 
 ## 1. Empfohlener Proxmox LXC
 
-- **Template**: Debian 12 oder 13 (unprivilegiert)
+- **Template**: Ubuntu 24.04-2 (unprivilegiert)
 - **CPU**: 1 vCPU
 - **RAM**: 512 MB (reicht locker; `systemd` begrenzt den Prozess auf max. 256 MB / `--max-old-space-size=128`)
 - **Disk**: 4–8 GB

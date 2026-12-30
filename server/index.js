@@ -8,6 +8,7 @@ import moviesRouter from './routes/movies.js';
 import imdbRouter from './routes/imdb.js';
 import jellyfinRouter from './routes/jellyfin.js';
 import settingsRouter from './routes/settings.js';
+import systemRouter from './routes/system.js';
 
 const app = express();
 
@@ -25,6 +26,7 @@ app.use('/api', moviesRouter);
 app.use('/api/imdb', imdbRouter);
 app.use('/api/jellyfin', jellyfinRouter);
 app.use('/api/settings', settingsRouter);
+app.use('/api/system', systemRouter);
 
 // Serve built frontend in production with long-term caching for hashed Vite assets
 if (fs.existsSync(config.clientDistDir)) {

@@ -13,6 +13,9 @@ import {
   Sparkles,
   Layers,
   Wallet,
+  Download,
+  ArrowUpCircle,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from './api.js';
 import { MovieCard, MovieRow } from './components/MovieCard.jsx';
@@ -52,6 +55,7 @@ export default function App() {
   const [showFormModal, setShowFormModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState(null);
+  const [versionInfo, setVersionInfo] = useState(null);
 
   const notify = useCallback((message) => {
     setToast(message);
@@ -91,6 +95,7 @@ export default function App() {
 
   useEffect(() => {
     loadStatsAndStatus();
+    api.getSystemVersion().then(setVersionInfo).catch(() => {});
   }, [loadStatsAndStatus]);
 
   useEffect(() => {
@@ -411,6 +416,49 @@ export default function App() {
           </>
         )}
       </main>
+
+      <footer className="app-footer">
+        <div className="footer-left">
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+            v{versionInfo?.currentVersion || '1.0.0'}
+          </span>
+          {versionInfo?.updateAvailable ? (
+            <a
+              href={versionInfo.repoUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="footer-update"
+              title={`Update auf dem Server: ${versionInfo.updateCommand}`}
+            >
+              <ArrowUpCircle size={12} />
+              Update verfügbar (v{versionInfo.latestVersion})
+            </a>
+          ) : versionInfo?.repoUrl ? (
+            <a
+              href={versionInfo.repoUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="footer-link"
+              title="GitHub Repository"
+            >
+              <ExternalLink size={11} />
+              GitHub
+            </a>
+          ) : null}
+        </div>
+
+        <div className="footer-right">
+          <a
+            href="/api/system/backup"
+            className="footer-link"
+            download
+            title="Lokale SQLite-Datenbank als Backup herunterladen"
+          >
+            <Download size={12} />
+            DB-Backup
+          </a>
+        </div>
+      </footer>
 
       {selectedMovie ? (
         <MovieDetailDrawer

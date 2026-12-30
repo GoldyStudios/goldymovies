@@ -106,4 +106,7 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  getSystemVersion: (refresh = false) =>
+    request(`/api/system/version${refresh ? '?refresh=1' : ''}`),
 };
