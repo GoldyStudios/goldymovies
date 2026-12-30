@@ -258,7 +258,7 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
             <div>
               <div className="detail-item-label">Backups (git-geschützt in data/backups/)</div>
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Werden bei <code>git pull</code> niemals überschrieben.
+                Werden bei <code>git pull</code> niemals überschrieben. Die letzten <strong>10 Backups</strong> werden automatisch behalten.
               </div>
             </div>
 

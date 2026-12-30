@@ -289,6 +289,24 @@ function safeTimestamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 }
 
+const MAX_BACKUPS = 10;
+
+function rotateBackups(maxKeep = MAX_BACKUPS) {
+  const existing = listBackups();
+  if (existing.length <= maxKeep) return [];
+  const toDelete = existing.slice(maxKeep);
+  const removed = [];
+  for (const item of toDelete) {
+    try {
+      fs.unlinkSync(path.join(BACKUPS_DIR, item.filename));
+      removed.push(item.filename);
+    } catch {
+      // ignore individual unlink errors
+    }
+  }
+  return removed;
+}
+
 export function createBackup(reason = 'manual') {
   fs.mkdirSync(BACKUPS_DIR, { recursive: true });
   db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
@@ -299,12 +317,14 @@ export function createBackup(reason = 'manual') {
 
   fs.copyFileSync(config.dbPath, destPath);
   const stat = fs.statSync(destPath);
+  const pruned = rotateBackups(MAX_BACKUPS);
 
   return {
     filename,
     sizeBytes: stat.size,
     createdAt: stat.mtime.toISOString(),
     reason: safeReason,
+    prunedCount: pruned.length,
   };
 }
 

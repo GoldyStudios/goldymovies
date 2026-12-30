@@ -1,5 +1,5 @@
 import React from 'react';
-import { Film, Star, CheckCircle2, Sparkles, Disc3, Layers, Shield } from 'lucide-react';
+import { Film, Star, Sparkles, Disc3, Layers, Shield } from 'lucide-react';
 
 const PRIORITY_MAP = {
   high: { label: 'Hoch', cls: 'badge-rose' },
@@ -73,8 +73,6 @@ export function MovieCard({ movie, onClick }) {
             <span className={`badge ${priority.cls}`} style={{ fontSize: '10px', padding: '1px 6px' }}>
               {movie.targetPrice ? `${movie.targetPrice.toFixed(2)} €` : priority.label}
             </span>
-          ) : movie.watched ? (
-            <CheckCircle2 size={13} color="#34d399" title="Gesehen" />
           ) : null}
         </div>
         {movie.matchedBoxsetItem ? (

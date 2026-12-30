@@ -100,6 +100,42 @@ export default function App() {
     api.getSystemVersion().then(setVersionInfo).catch(() => {});
   }, [loadStatsAndStatus]);
 
+  // Tastaturkürzel: "/" fokussiert die Suche, "Esc" schließt offene Modals/Drawer
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showFormModal) {
+          setShowFormModal(false);
+          setEditingMovie(null);
+        } else if (showSettings) {
+          setShowSettings(false);
+        } else if (showSystem) {
+          setShowSystem(false);
+        } else if (selectedMovie) {
+          setSelectedMovie(null);
+        }
+        return;
+      }
+
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = e.target?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+          return;
+        }
+        if (showFormModal || showSettings || showSystem) return;
+        const input = document.querySelector('main .search-input');
+        if (input) {
+          e.preventDefault();
+          input.focus();
+          input.select?.();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showFormModal, showSettings, showSystem, selectedMovie]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       loadMovies();
@@ -138,12 +174,6 @@ export default function App() {
         ? `„${updated.title}“ in Sammlung verschoben`
         : `„${updated.title}“ auf Wunschliste verschoben`
     );
-    await Promise.all([loadMovies(), loadStatsAndStatus()]);
-  };
-
-  const handleToggleWatched = async (movie) => {
-    const updated = await api.updateMovie(movie.id, { watched: !movie.watched });
-    setSelectedMovie(updated);
     await Promise.all([loadMovies(), loadStatsAndStatus()]);
   };
 
@@ -472,7 +502,6 @@ export default function App() {
           }}
           onDelete={handleDeleteMovie}
           onMove={handleMoveMovie}
-          onToggleWatched={handleToggleWatched}
           onRefreshImdb={handleRefreshImdb}
           onCheckJellyfin={handleCheckJellyfin}
           onMovieUpdated={(updated) => {

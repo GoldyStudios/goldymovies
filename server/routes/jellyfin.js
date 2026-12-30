@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { getEffectiveConfig } from '../db.js';
-import { getJellyfinStatus, searchJellyfinMovies, searchJellyfinSeries } from '../services/jellyfinService.js';
+import {
+  findJellyfinDuplicateMovies,
+  getJellyfinStatus,
+  searchJellyfinMovies,
+  searchJellyfinSeries,
+} from '../services/jellyfinService.js';
 
 const router = Router();
 
@@ -69,6 +74,28 @@ router.get('/series', async (req, res) => {
   } catch (err) {
     res.status(502).json({
       error: err.message || 'Fehler bei der Serien-Abfrage von Jellyfin.',
+    });
+  }
+});
+
+// GET /api/jellyfin/duplicates?refresh=
+router.get('/duplicates', async (req, res) => {
+  const effective = getEffectiveConfig();
+  const refresh = req.query.refresh === '1';
+
+  if (!effective.jellyfinUrl || !effective.jellyfinApiKey) {
+    return res.status(400).json({
+      error: 'Jellyfin ist noch nicht verbunden. Bitte URL und API-Key in den Einstellungen eintragen.',
+      notConfigured: true,
+    });
+  }
+
+  try {
+    const data = await findJellyfinDuplicateMovies(effective, { refresh });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({
+      error: err.message || 'Fehler bei der Duplikat-Suche in Jellyfin.',
     });
   }
 });

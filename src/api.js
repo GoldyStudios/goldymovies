@@ -99,6 +99,9 @@ export const api = {
     return request(`/api/jellyfin/series?${params.toString()}`);
   },
 
+  getJellyfinDuplicates: (refresh = false) =>
+    request(`/api/jellyfin/duplicates${refresh ? '?refresh=1' : ''}`),
+
   getSettings: () => request('/api/settings'),
 
   saveSettings: (payload) =>

@@ -9,8 +9,6 @@ import {
   ArrowRightLeft,
   Server,
   Film,
-  CheckCircle2,
-  Circle,
   Layers,
   Plus,
   Search,
@@ -31,7 +29,6 @@ export function MovieDetailDrawer({
   onEdit,
   onDelete,
   onMove,
-  onToggleWatched,
   onRefreshImdb,
   onCheckJellyfin,
   onMovieUpdated,
@@ -189,22 +186,6 @@ export function MovieDetailDrawer({
             type="button"
           >
             <Server size={13} /> In Jellyfin prüfen
-          </button>
-
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => onToggleWatched(movie)}
-            type="button"
-          >
-            {movie.watched ? (
-              <>
-                <CheckCircle2 size={13} color="#34d399" /> Gesehen
-              </>
-            ) : (
-              <>
-                <Circle size={13} /> Ungesehen
-              </>
-            )}
           </button>
         </div>
 

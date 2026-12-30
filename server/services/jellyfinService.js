@@ -579,3 +579,67 @@ export async function searchJellyfinSeries(
     items: sorted.slice(0, finalLimit),
   };
 }
+
+export async function findJellyfinDuplicateMovies(
+  { jellyfinUrl, jellyfinApiKey },
+  { refresh = false } = {}
+) {
+  if (!jellyfinUrl || !jellyfinApiKey) {
+    throw new Error('Jellyfin ist nicht konfiguriert. Bitte URL und API-Key in den Einstellungen hinterlegen.');
+  }
+
+  const allItems = await fetchAllJellyfinMovies({ jellyfinUrl, jellyfinApiKey }, refresh);
+
+  const groupsMap = new Map();
+  for (const item of allItems) {
+    const key = item.imdbId
+      ? `imdb:${item.imdbId}`
+      : `title:${String(item.title || '').trim().toLowerCase()}|${item.year || ''}`;
+
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, []);
+    }
+    groupsMap.get(key).push(item);
+  }
+
+  const groups = [];
+  let totalDuplicateFiles = 0;
+  let totalReclaimableBytes = 0;
+
+  for (const [key, items] of groupsMap.entries()) {
+    if (items.length < 2) continue;
+
+    const sortedItems = [...items].sort((a, b) => (b.file?.sizeBytes || 0) - (a.file?.sizeBytes || 0));
+    const totalBytes = sortedItems.reduce((sum, it) => sum + (it.file?.sizeBytes || 0), 0);
+    const largestBytes = sortedItems[0]?.file?.sizeBytes || 0;
+    const reclaimableBytes = Math.max(0, totalBytes - largestBytes);
+
+    totalDuplicateFiles += sortedItems.length;
+    totalReclaimableBytes += reclaimableBytes;
+
+    groups.push({
+      key,
+      title: sortedItems[0].title,
+      year: sortedItems[0].year,
+      imdbId: sortedItems[0].imdbId,
+      imdbUrl: sortedItems[0].imdbUrl,
+      posterUrl: sortedItems[0].posterUrl,
+      count: sortedItems.length,
+      totalSizeBytes: totalBytes,
+      totalSizeFormatted: formatBytes(totalBytes),
+      reclaimableSizeBytes: reclaimableBytes,
+      reclaimableSizeFormatted: formatBytes(reclaimableBytes),
+      items: sortedItems,
+    });
+  }
+
+  groups.sort((a, b) => b.reclaimableSizeBytes - a.reclaimableSizeBytes || b.totalSizeBytes - a.totalSizeBytes);
+
+  return {
+    groupCount: groups.length,
+    duplicateFileCount: totalDuplicateFiles,
+    totalReclaimableBytes,
+    totalReclaimableFormatted: formatBytes(totalReclaimableBytes),
+    groups,
+  };
+}

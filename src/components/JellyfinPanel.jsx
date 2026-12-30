@@ -17,6 +17,7 @@ import {
   RefreshCw,
   ChevronDown,
   ChevronUp,
+  CopyCheck,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -29,7 +30,7 @@ const SIZE_FILTERS = [
 ];
 
 export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSettings, onNotify }) {
-  const [mode, setMode] = useState('movies'); // 'movies' | 'series'
+  const [mode, setMode] = useState('movies'); // 'movies' | 'series' | 'duplicates'
 
   // Movies state
   const [query, setQuery] = useState(initialQuery);
@@ -58,6 +59,15 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
   });
   const [expandedSeries, setExpandedSeries] = useState(() => new Set());
   const [seriesLoaded, setSeriesLoaded] = useState(false);
+
+  // Duplicates state
+  const [dupData, setDupData] = useState({
+    groupCount: 0,
+    duplicateFileCount: 0,
+    totalReclaimableFormatted: '0 B',
+    groups: [],
+  });
+  const [dupLoaded, setDupLoaded] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -143,11 +153,37 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery, isConnected]);
 
+  const runDuplicatesCheck = useCallback(
+    async (refresh = false) => {
+      if (!isConnected) return;
+      setLoading(true);
+      setError('');
+      try {
+        const data = await api.getJellyfinDuplicates(refresh);
+        setDupData({
+          groupCount: data.groupCount ?? 0,
+          duplicateFileCount: data.duplicateFileCount ?? 0,
+          totalReclaimableFormatted: data.totalReclaimableFormatted || '0 B',
+          groups: data.groups || [],
+        });
+        setDupLoaded(true);
+      } catch (err) {
+        setError(err.message || 'Duplikat-Prüfung fehlgeschlagen.');
+        setDupData({ groupCount: 0, duplicateFileCount: 0, totalReclaimableFormatted: '0 B', groups: [] });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isConnected]
+  );
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
     if (nextMode === 'series' && isConnected && !seriesLoaded) {
       runSeriesSearch({ term: '' });
+    } else if (nextMode === 'duplicates' && isConnected && !dupLoaded) {
+      runDuplicatesCheck(false);
     }
   };
 
@@ -179,14 +215,16 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
       <div className="page-header">
         <div className="page-title-row">
           <div className="page-title-icon">
-            {mode === 'movies' ? <Server size={20} /> : <Tv size={20} />}
+            {mode === 'movies' ? <Server size={20} /> : mode === 'series' ? <Tv size={20} /> : <CopyCheck size={20} />}
           </div>
           <div>
             <h1 className="page-title">Jellyfin</h1>
             <p className="page-subtitle">
               {mode === 'movies'
                 ? 'Dateigröße, Speicherpfad, Qualität und Direktlink pro Film'
-                : 'Gesamtgröße aller Folgen in Summe sowie aufgeschlüsselt pro Staffel'}
+                : mode === 'series'
+                  ? 'Gesamtgröße aller Folgen in Summe sowie aufgeschlüsselt pro Staffel'
+                  : 'Filme, die mehrfach auf dem Server liegen — mit Einsparpotenzial'}
             </p>
           </div>
         </div>
@@ -206,6 +244,13 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
               onClick={() => switchMode('series')}
             >
               <Tv size={13} /> Serien
+            </button>
+            <button
+              type="button"
+              className={`pill ${mode === 'duplicates' ? 'active' : ''}`}
+              onClick={() => switchMode('duplicates')}
+            >
+              <CopyCheck size={13} /> Duplikate
             </button>
           </div>
 
@@ -578,7 +623,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
             </>
           )}
         </>
-      ) : (
+      ) : mode === 'series' ? (
         <>
           <section className="kpi-grid kpi-grid-3">
             <div className="kpi-card">
@@ -803,6 +848,176 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                 })}
               </div>
             </>
+          )}
+        </>
+      ) : (
+        <>
+          <section className="kpi-grid kpi-grid-3">
+            <div className="kpi-card">
+              <div className="kpi-icon violet">
+                <CopyCheck size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{dupData.groupCount}</div>
+                <div className="kpi-label">Doppelte Filme</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon blue">
+                <Film size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{dupData.duplicateFileCount}</div>
+                <div className="kpi-label">Dateien gesamt</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon gold">
+                <HardDrive size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{dupData.totalReclaimableFormatted}</div>
+                <div className="kpi-label">Einsparpotenzial</div>
+              </div>
+            </div>
+          </section>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Erkannt über gleiche IMDb-ID oder gleichen Titel + Jahr (größte Ersparnis zuerst)
+            </span>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => runDuplicatesCheck(true)}
+              disabled={loading}
+            >
+              <RefreshCw size={14} className={loading ? 'spin' : ''} /> Neu prüfen
+            </button>
+          </div>
+
+          {error ? (
+            <div className="hint-box" style={{ borderColor: 'rgba(251,113,133,0.4)', color: 'var(--rose)', marginBottom: 18 }}>
+              {error}
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="empty-state" style={{ padding: '48px 24px' }}>
+              <Loader2 size={24} className="spin" color="var(--gold)" />
+              <p>Suche nach doppelten Filmen in Jellyfin…</p>
+            </div>
+          ) : dupData.groups.length === 0 ? (
+            <div className="empty-state">
+              <Check size={32} color="#34d399" />
+              <h3>Keine Duplikate gefunden</h3>
+              <p>Aktuell liegt kein Film doppelt auf eurem Jellyfin-Server.</p>
+            </div>
+          ) : (
+            <div className="jf-results">
+              {dupData.groups.map((group) => (
+                <article key={group.key} className="jf-card">
+                  <div className="jf-poster">
+                    {group.posterUrl ? (
+                      <img src={group.posterUrl} alt={group.title} loading="lazy" />
+                    ) : (
+                      <Film size={24} />
+                    )}
+                  </div>
+
+                  <div style={{ minWidth: 0 }}>
+                    <div className="jf-head">
+                      <div style={{ minWidth: 0 }}>
+                        <h3 className="jf-title">{group.title}</h3>
+                        <div className="jf-meta-line">
+                          <span>{group.year || '—'}</span>
+                          <span className="badge badge-amber">{group.count}× vorhanden</span>
+                          <span className="badge badge-gold">
+                            ~{group.reclaimableSizeFormatted} sparbar
+                          </span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            (gesamt {group.totalSizeFormatted})
+                          </span>
+                        </div>
+                      </div>
+                      {group.imdbUrl ? (
+                        <a href={group.imdbUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                          IMDb <ExternalLink size={12} />
+                        </a>
+                      ) : null}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {group.items.map((copy) => (
+                        <div
+                          key={copy.id}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                            padding: '10px 12px',
+                            background: 'rgba(255,255,255,0.03)',
+                            border: '1px solid var(--border)',
+                            borderRadius: 10,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span className={`badge ${copy.quality.badge === '4K UHD' ? 'badge-uhd' : 'badge-dark'}`}>
+                                {copy.quality.badge}
+                              </span>
+                              {copy.quality.hdr ? (
+                                <span className="badge badge-gold">{copy.quality.hdr}</span>
+                              ) : null}
+                              <strong style={{ fontSize: 13.5 }}>{copy.file.sizeFormatted}</strong>
+                              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                {[copy.file.container, copy.quality.videoCodec].filter(Boolean).join(' · ')}
+                              </span>
+                            </div>
+                            <a
+                              href={copy.webUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-primary btn-sm"
+                            >
+                              In Jellyfin öffnen <ExternalLink size={12} />
+                            </a>
+                          </div>
+
+                          {copy.file.path ? (
+                            <div className="jf-path-row">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                <FolderOpen size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                                <span className="jf-path" title={copy.file.path}>
+                                  {copy.file.path}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleCopyPath(copy.id, copy.file.path)}
+                              >
+                                {copiedId === copy.id ? (
+                                  <>
+                                    <Check size={12} color="#34d399" /> Kopiert
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={12} /> Kopieren
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
         </>
       )}
