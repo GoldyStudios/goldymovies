@@ -198,12 +198,6 @@ export default function App() {
     <div>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand" aria-label="Startseite">
-            <div className="brand-mark">
-              <Disc3 size={18} strokeWidth={2.3} />
-            </div>
-          </div>
-
           <nav className="nav-tabs" aria-label="Bereiche">
             <button
               type="button"

@@ -115,6 +115,19 @@ export const api = {
       method: 'DELETE',
     }),
 
+  getJellyfinShrink: () => request('/api/jellyfin/shrink'),
+
+  addJellyfinShrink: (payload) =>
+    request('/api/jellyfin/shrink', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeJellyfinShrink: (jellyfinId) =>
+    request(`/api/jellyfin/shrink/${encodeURIComponent(jellyfinId)}`, {
+      method: 'DELETE',
+    }),
+
   getSettings: () => request('/api/settings'),
 
   saveSettings: (payload) =>

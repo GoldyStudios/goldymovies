@@ -20,6 +20,7 @@ import {
   CopyCheck,
   Clock3,
   Trash2,
+  Minimize2,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -73,6 +74,14 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
 
   // Watch-once state (lokal gespeichert, Jellyfin bleibt Read-Only)
   const [watchOnce, setWatchOnce] = useState({
+    count: 0,
+    uhdCount: 0,
+    totalSizeFormatted: '0 B',
+    items: [],
+  });
+
+  // Shrink state (lokal gespeichert, Jellyfin bleibt Read-Only)
+  const [shrink, setShrink] = useState({
     count: 0,
     uhdCount: 0,
     totalSizeFormatted: '0 B',
@@ -237,6 +246,56 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
     loadWatchOnce();
   };
 
+  const loadShrink = useCallback(async () => {
+    try {
+      const data = await api.getJellyfinShrink();
+      setShrink({
+        count: data.count ?? 0,
+        uhdCount: data.uhdCount ?? 0,
+        totalSizeFormatted: data.totalSizeFormatted || '0 B',
+        items: data.items || [],
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleShrink = async (item) => {
+    if (item.isShrink) {
+      await api.removeJellyfinShrink(item.id);
+      setResults((prev) =>
+        prev.map((m) => (m.id === item.id ? { ...m, isShrink: false } : m))
+      );
+      onNotify?.('Von „Verkleinern“ entfernt');
+    } else {
+      await api.addJellyfinShrink({
+        jellyfinId: item.id,
+        title: item.title,
+        year: item.year,
+        sizeBytes: item.file?.sizeBytes || 0,
+        quality: item.quality?.badge || null,
+        hdr: item.quality?.hdr || null,
+        filePath: item.file?.path || null,
+        posterUrl: item.posterUrl || null,
+        webUrl: item.webUrl || null,
+      });
+      setResults((prev) =>
+        prev.map((m) => (m.id === item.id ? { ...m, isShrink: true } : m))
+      );
+      onNotify?.('Zum „Verkleinern“ vorgemerkt');
+    }
+    loadShrink();
+  };
+
+  const handleRemoveShrink = async (jellyfinId) => {
+    await api.removeJellyfinShrink(jellyfinId);
+    setResults((prev) =>
+      prev.map((m) => (m.id === jellyfinId ? { ...m, isShrink: false } : m))
+    );
+    onNotify?.('Von „Verkleinern“ entfernt');
+    loadShrink();
+  };
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
@@ -246,12 +305,15 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
       runDuplicatesCheck(false);
     } else if (nextMode === 'watch-once') {
       loadWatchOnce();
+    } else if (nextMode === 'shrink') {
+      loadShrink();
     }
   };
 
   useEffect(() => {
     loadWatchOnce();
-  }, [loadWatchOnce]);
+    loadShrink();
+  }, [loadWatchOnce, loadShrink]);
 
   const toggleSeasonExpand = (id) => {
     setExpandedSeries((prev) => {
@@ -287,8 +349,10 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
               <Tv size={20} />
             ) : mode === 'duplicates' ? (
               <CopyCheck size={20} />
-            ) : (
+            ) : mode === 'watch-once' ? (
               <Clock3 size={20} />
+            ) : (
+              <Minimize2 size={20} />
             )}
           </div>
           <div>
@@ -300,7 +364,9 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                   ? 'Gesamtgröße aller Folgen in Summe sowie aufgeschlüsselt pro Staffel'
                   : mode === 'duplicates'
                     ? 'Filme, die mehrfach auf dem Server liegen — mit Einsparpotenzial'
-                    : 'Filme für einmaliges Schauen — danach bereit zum Löschen auf dem Server'}
+                    : mode === 'watch-once'
+                      ? 'Filme für einmaliges Schauen — danach bereit zum Löschen auf dem Server'
+                      : 'Filme mit zu großer Datei, die noch verkleinert / neu kodiert werden sollen'}
             </p>
           </div>
         </div>
@@ -336,6 +402,16 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
               <Clock3 size={13} /> Einmalig
               {watchOnce.count > 0 ? (
                 <span className="tab-count" style={{ marginLeft: 2 }}>{watchOnce.count}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={`pill ${mode === 'shrink' ? 'active' : ''}`}
+              onClick={() => switchMode('shrink')}
+            >
+              <Minimize2 size={13} /> Verkleinern
+              {shrink.count > 0 ? (
+                <span className="tab-count" style={{ marginLeft: 2 }}>{shrink.count}</span>
               ) : null}
             </button>
           </div>
@@ -599,7 +675,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            className={`btn btn-sm ${item.isWatchOnce ? 'btn-secondary' : 'btn-secondary'}`}
+                            className="btn btn-secondary btn-sm"
                             style={
                               item.isWatchOnce
                                 ? { borderColor: 'rgba(234, 179, 8, 0.45)', color: 'var(--gold)', background: 'var(--gold-soft)' }
@@ -610,6 +686,20 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                           >
                             <Clock3 size={12} />
                             {item.isWatchOnce ? 'Einmalig ✓' : 'Einmalig'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={
+                              item.isShrink
+                                ? { borderColor: 'rgba(56, 189, 248, 0.45)', color: 'var(--blue)', background: 'var(--blue-soft)' }
+                                : undefined
+                            }
+                            onClick={() => handleToggleShrink(item)}
+                            title="Zum Verkleinern vormerken (nur lokal gespeichert)"
+                          >
+                            <Minimize2 size={12} />
+                            {item.isShrink ? 'Verkleinern ✓' : 'Verkleinern'}
                           </button>
                           {item.imdbUrl ? (
                             <a
@@ -1120,7 +1210,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
             </div>
           )}
         </>
-      ) : (
+      ) : mode === 'watch-once' ? (
         <>
           <section className="kpi-grid kpi-grid-3">
             <div className="kpi-card">
@@ -1212,6 +1302,144 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                           type="button"
                           className="btn btn-danger btn-sm"
                           onClick={() => handleRemoveWatchOnce(item.jellyfinId)}
+                          title="Aus der Liste entfernen (löscht nichts auf Jellyfin)"
+                        >
+                          <Trash2 size={12} /> Entfernen
+                        </button>
+                        <a
+                          href={item.webUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-primary btn-sm"
+                        >
+                          In Jellyfin öffnen <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    </div>
+
+                    {item.filePath ? (
+                      <div className="jf-path-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <FolderOpen size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                          <span className="jf-path" title={item.filePath}>
+                            {item.filePath}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
+                        >
+                          {copiedId === item.jellyfinId ? (
+                            <>
+                              <Check size={12} color="#34d399" /> Kopiert
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={12} /> Kopieren
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <section className="kpi-grid kpi-grid-3">
+            <div className="kpi-card">
+              <div className="kpi-icon blue">
+                <Minimize2 size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{shrink.count}</div>
+                <div className="kpi-label">Zum Verkleinern</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon gold">
+                <HardDrive size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{shrink.totalSizeFormatted}</div>
+                <div className="kpi-label">Aktuelle Größe gesamt</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon green">
+                <Sparkles size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{shrink.uhdCount}</div>
+                <div className="kpi-label">4K Ultra HD</div>
+              </div>
+            </div>
+          </section>
+
+          {shrink.items.length === 0 ? (
+            <div className="empty-state">
+              <Minimize2 size={32} strokeWidth={1.5} color="var(--blue)" />
+              <h3>Keine Filme zum Verkleinern</h3>
+              <p>
+                Klicke unter <strong>Jellyfin → Filme</strong> bei zu großen Dateien einfach auf{' '}
+                <strong>„Verkleinern“</strong>, um sie hier im Blick zu behalten.
+              </p>
+            </div>
+          ) : (
+            <div className="jf-results">
+              {shrink.items.map((item) => (
+                <article key={item.jellyfinId} className="jf-card">
+                  <a
+                    href={item.webUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="jf-poster"
+                    title="In Jellyfin öffnen"
+                  >
+                    {item.posterUrl ? (
+                      <img src={item.posterUrl} alt={item.title} loading="lazy" />
+                    ) : (
+                      <Film size={24} />
+                    )}
+                  </a>
+
+                  <div style={{ minWidth: 0 }}>
+                    <div className="jf-head">
+                      <div style={{ minWidth: 0 }}>
+                        <h3 className="jf-title">
+                          <a
+                            href={item.webUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                          >
+                            {item.title}
+                            <ExternalLink size={13} color="var(--text-muted)" />
+                          </a>
+                        </h3>
+                        <div className="jf-meta-line">
+                          <span>{item.year || '—'}</span>
+                          <span className="badge badge-gold">{item.sizeFormatted}</span>
+                          {item.quality ? (
+                            <span className={`badge ${item.quality === '4K UHD' ? 'badge-uhd' : 'badge-dark'}`}>
+                              {item.quality}
+                            </span>
+                          ) : null}
+                          {item.hdr ? <span className="badge badge-dark">{item.hdr}</span> : null}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleRemoveShrink(item.jellyfinId)}
                           title="Aus der Liste entfernen (löscht nichts auf Jellyfin)"
                         >
                           <Trash2 size={12} /> Entfernen

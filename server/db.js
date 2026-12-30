@@ -441,6 +441,26 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'jellyfin_shrink_table',
+    up: (database) => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS jellyfin_shrink (
+          jellyfin_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          year INTEGER,
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          quality TEXT,
+          hdr TEXT,
+          file_path TEXT,
+          poster_url TEXT,
+          web_url TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations() {
@@ -519,6 +539,15 @@ export function getWatchOnceIds() {
   }
 }
 
+export function getShrinkIds() {
+  try {
+    const rows = db.prepare('SELECT jellyfin_id FROM jellyfin_shrink').all();
+    return new Set(rows.map((r) => r.jellyfin_id));
+  } catch {
+    return new Set();
+  }
+}
+
 export function restoreBackup(filename) {
   const srcPath = getBackupFilePath(filename);
   if (!srcPath) {
@@ -533,7 +562,7 @@ export function restoreBackup(filename) {
   db.exec(`ATTACH DATABASE '${srcPath.replace(/'/g, "''")}' AS bak;`);
   try {
     db.exec('BEGIN');
-    const tables = ['movies', 'boxset_items', 'settings', 'imdb_cache', 'jellyfin_watch_once'];
+    const tables = ['movies', 'boxset_items', 'settings', 'imdb_cache', 'jellyfin_watch_once', 'jellyfin_shrink'];
     for (const tbl of tables) {
       const existsInBak = db
         .prepare("SELECT name FROM bak.sqlite_master WHERE type='table' AND name = ?")
