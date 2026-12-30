@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, getWatchOnceIds } from '../db.js';
 
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return 'Unbekannt';
@@ -285,9 +285,11 @@ async function fetchAllJellyfinMovies({ jellyfinUrl, jellyfinApiKey }, forceRefr
 
   const data = await jellyfinFetch(`${jellyfinUrl}/Items?${params.toString()}`, jellyfinApiKey, 20000);
   const rawItems = Array.isArray(data?.Items) ? data.Items : [];
+  const watchOnceIds = getWatchOnceIds();
   const mapped = rawItems.map((item) => ({
     ...mapJellyfinItem(item, jellyfinUrl),
     dateCreated: item.DateCreated || '',
+    isWatchOnce: watchOnceIds.has(item.Id),
   }));
 
   libraryCache = {
@@ -370,6 +372,8 @@ export async function searchJellyfinMovies(
   const filteredSizeBytes = sorted.reduce((sum, item) => sum + (item.file?.sizeBytes || 0), 0);
   const finalLimit = Math.min(Math.max(Number(limit) || 60, 1), 500);
 
+  const watchOnceIds = getWatchOnceIds();
+
   return {
     total: sorted.length,
     libraryTotal: allItems.length,
@@ -378,7 +382,10 @@ export async function searchJellyfinMovies(
     filteredSizeBytes,
     filteredSizeFormatted: formatBytes(filteredSizeBytes),
     uhdCount,
-    items: sorted.slice(0, finalLimit),
+    items: sorted.slice(0, finalLimit).map((item) => ({
+      ...item,
+      isWatchOnce: watchOnceIds.has(item.id),
+    })),
   };
 }
 

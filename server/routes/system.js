@@ -23,6 +23,7 @@ const pkgPath = path.join(rootDir, 'package.json');
 
 const REPO_URL = 'https://github.com/GoldyStudios/goldymovies';
 const RAW_PKG_URL = 'https://raw.githubusercontent.com/GoldyStudios/goldymovies/main/package.json';
+const LATEST_RELEASE_URL = 'https://api.github.com/repos/GoldyStudios/goldymovies/releases/latest';
 const VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 let versionCache = {
@@ -51,34 +52,65 @@ function compareVersions(a, b) {
   return 0;
 }
 
+async function fetchWithTimeout(url, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'bluray-dashboard',
+        Accept: 'application/json',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchLatestVersion(force = false) {
   const now = Date.now();
   if (!force && versionCache.checkedAt > 0 && now - versionCache.checkedAt < VERSION_CACHE_TTL_MS) {
     return versionCache.latestVersion;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  let latestFromRelease = null;
+  let latestFromPkg = null;
+
   try {
-    const res = await fetch(RAW_PKG_URL, {
-      method: 'GET',
-      signal: controller.signal,
-      headers: { 'User-Agent': 'bluray-dashboard' },
-    });
-    if (!res.ok) {
-      versionCache = { checkedAt: now, latestVersion: null };
-      return null;
+    const relRes = await fetchWithTimeout(LATEST_RELEASE_URL, 5000);
+    if (relRes.ok) {
+      const rel = await relRes.json();
+      if (typeof rel?.tag_name === 'string' && rel.tag_name.trim()) {
+        latestFromRelease = rel.tag_name.trim().replace(/^v/i, '');
+      }
     }
-    const pkg = await res.json();
-    const latest = typeof pkg?.version === 'string' ? pkg.version.trim() : null;
-    versionCache = { checkedAt: now, latestVersion: latest };
-    return latest;
   } catch {
-    versionCache = { checkedAt: now, latestVersion: null };
-    return null;
-  } finally {
-    clearTimeout(timer);
+    // fallback to package.json
   }
+
+  try {
+    const url = force ? `${RAW_PKG_URL}?t=${now}` : RAW_PKG_URL;
+    const pkgRes = await fetchWithTimeout(url, 5000);
+    if (pkgRes.ok) {
+      const pkg = await pkgRes.json();
+      if (typeof pkg?.version === 'string' && pkg.version.trim()) {
+        latestFromPkg = pkg.version.trim().replace(/^v/i, '');
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  let latest = latestFromRelease || latestFromPkg;
+  if (latestFromRelease && latestFromPkg) {
+    latest = compareVersions(latestFromPkg, latestFromRelease) > 0 ? latestFromPkg : latestFromRelease;
+  }
+
+  versionCache = { checkedAt: now, latestVersion: latest };
+  return latest;
 }
 
 // GET /api/system/version
@@ -194,24 +226,35 @@ router.post('/update', async (_req, res) => {
     tempDbCopy = path.join(rootDir, 'data', `.update-preserve-${Date.now()}.db`);
     fs.copyFileSync(config.dbPath, tempDbCopy);
 
-    // 3. Git Pull
+    // 3. Lokale Änderungen (z. B. getrackte data/goldymovies.db-shm / -wal) sauber stashen,
+    //    damit git pull --ff-only niemals daran scheitert
+    try {
+      await execFileAsync('git', ['stash', 'push', '-m', `pre-update-${Date.now()}`], {
+        cwd: rootDir,
+        timeout: 15000,
+      });
+    } catch {
+      // Falls nichts zu stashen ist, einfach weitermachen
+    }
+
+    // 4. Git Pull
     const pull = await execFileAsync('git', ['pull', '--ff-only'], {
       cwd: rootDir,
       timeout: 30000,
     });
 
-    // 4. Lokale DB garantieren (falls Git sie berührt haben sollte)
+    // 5. Lokale DB garantieren (falls Git sie berührt haben sollte)
     if (fs.existsSync(tempDbCopy)) {
       fs.copyFileSync(tempDbCopy, config.dbPath);
       fs.unlinkSync(tempDbCopy);
       tempDbCopy = null;
     }
 
-    // 5. Neue Abhängigkeiten & Build
+    // 6. Neue Abhängigkeiten & Build
     await execFileAsync('npm', ['ci'], { cwd: rootDir, timeout: 120000 });
     await execFileAsync('npm', ['run', 'build'], { cwd: rootDir, timeout: 120000 });
 
-    // 6. Non-destruktive Migrationen ausführen
+    // 7. Non-destruktive Migrationen auf den erhaltenen Daten ausführen
     const migrationResult = runMigrations();
 
     // Version-Cache zurücksetzen
@@ -219,7 +262,7 @@ router.post('/update', async (_req, res) => {
 
     res.json({
       ok: true,
-      message: 'Update erfolgreich installiert und Datenbank migriert.',
+      message: 'Update erfolgreich installiert und Datenbank migriert (alle Daten erhalten).',
       pullOutput: pull.stdout.trim(),
       safetyBackup,
       migrationResult,

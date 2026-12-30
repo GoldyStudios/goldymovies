@@ -18,6 +18,8 @@ import {
   ChevronDown,
   ChevronUp,
   CopyCheck,
+  Clock3,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -68,6 +70,14 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
     groups: [],
   });
   const [dupLoaded, setDupLoaded] = useState(false);
+
+  // Watch-once state (lokal gespeichert, Jellyfin bleibt Read-Only)
+  const [watchOnce, setWatchOnce] = useState({
+    count: 0,
+    uhdCount: 0,
+    totalSizeFormatted: '0 B',
+    items: [],
+  });
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -177,6 +187,56 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
     [isConnected]
   );
 
+  const loadWatchOnce = useCallback(async () => {
+    try {
+      const data = await api.getJellyfinWatchOnce();
+      setWatchOnce({
+        count: data.count ?? 0,
+        uhdCount: data.uhdCount ?? 0,
+        totalSizeFormatted: data.totalSizeFormatted || '0 B',
+        items: data.items || [],
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleWatchOnce = async (item) => {
+    if (item.isWatchOnce) {
+      await api.removeJellyfinWatchOnce(item.id);
+      setResults((prev) =>
+        prev.map((m) => (m.id === item.id ? { ...m, isWatchOnce: false } : m))
+      );
+      onNotify?.('Von „Einmalig“ entfernt');
+    } else {
+      await api.addJellyfinWatchOnce({
+        jellyfinId: item.id,
+        title: item.title,
+        year: item.year,
+        sizeBytes: item.file?.sizeBytes || 0,
+        quality: item.quality?.badge || null,
+        hdr: item.quality?.hdr || null,
+        filePath: item.file?.path || null,
+        posterUrl: item.posterUrl || null,
+        webUrl: item.webUrl || null,
+      });
+      setResults((prev) =>
+        prev.map((m) => (m.id === item.id ? { ...m, isWatchOnce: true } : m))
+      );
+      onNotify?.('Als „Einmalig“ markiert');
+    }
+    loadWatchOnce();
+  };
+
+  const handleRemoveWatchOnce = async (jellyfinId) => {
+    await api.removeJellyfinWatchOnce(jellyfinId);
+    setResults((prev) =>
+      prev.map((m) => (m.id === jellyfinId ? { ...m, isWatchOnce: false } : m))
+    );
+    onNotify?.('Von „Einmalig“ entfernt');
+    loadWatchOnce();
+  };
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
@@ -184,8 +244,14 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
       runSeriesSearch({ term: '' });
     } else if (nextMode === 'duplicates' && isConnected && !dupLoaded) {
       runDuplicatesCheck(false);
+    } else if (nextMode === 'watch-once') {
+      loadWatchOnce();
     }
   };
+
+  useEffect(() => {
+    loadWatchOnce();
+  }, [loadWatchOnce]);
 
   const toggleSeasonExpand = (id) => {
     setExpandedSeries((prev) => {
@@ -215,7 +281,15 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
       <div className="page-header">
         <div className="page-title-row">
           <div className="page-title-icon">
-            {mode === 'movies' ? <Server size={20} /> : mode === 'series' ? <Tv size={20} /> : <CopyCheck size={20} />}
+            {mode === 'movies' ? (
+              <Server size={20} />
+            ) : mode === 'series' ? (
+              <Tv size={20} />
+            ) : mode === 'duplicates' ? (
+              <CopyCheck size={20} />
+            ) : (
+              <Clock3 size={20} />
+            )}
           </div>
           <div>
             <h1 className="page-title">Jellyfin</h1>
@@ -224,7 +298,9 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                 ? 'Dateigröße, Speicherpfad, Qualität und Direktlink pro Film'
                 : mode === 'series'
                   ? 'Gesamtgröße aller Folgen in Summe sowie aufgeschlüsselt pro Staffel'
-                  : 'Filme, die mehrfach auf dem Server liegen — mit Einsparpotenzial'}
+                  : mode === 'duplicates'
+                    ? 'Filme, die mehrfach auf dem Server liegen — mit Einsparpotenzial'
+                    : 'Filme für einmaliges Schauen — danach bereit zum Löschen auf dem Server'}
             </p>
           </div>
         </div>
@@ -251,6 +327,16 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
               onClick={() => switchMode('duplicates')}
             >
               <CopyCheck size={13} /> Duplikate
+            </button>
+            <button
+              type="button"
+              className={`pill ${mode === 'watch-once' ? 'active' : ''}`}
+              onClick={() => switchMode('watch-once')}
+            >
+              <Clock3 size={13} /> Einmalig
+              {watchOnce.count > 0 ? (
+                <span className="tab-count" style={{ marginLeft: 2 }}>{watchOnce.count}</span>
+              ) : null}
             </button>
           </div>
 
@@ -510,7 +596,21 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 8 }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${item.isWatchOnce ? 'btn-secondary' : 'btn-secondary'}`}
+                            style={
+                              item.isWatchOnce
+                                ? { borderColor: 'rgba(234, 179, 8, 0.45)', color: 'var(--gold)', background: 'var(--gold-soft)' }
+                                : undefined
+                            }
+                            onClick={() => handleToggleWatchOnce(item)}
+                            title="Für einmaliges Anschauen vormerken (nur lokal gespeichert)"
+                          >
+                            <Clock3 size={12} />
+                            {item.isWatchOnce ? 'Einmalig ✓' : 'Einmalig'}
+                          </button>
                           {item.imdbUrl ? (
                             <a
                               href={item.imdbUrl}
@@ -850,7 +950,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
             </>
           )}
         </>
-      ) : (
+      ) : mode === 'duplicates' ? (
         <>
           <section className="kpi-grid kpi-grid-3">
             <div className="kpi-card">
@@ -1014,6 +1114,144 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                         </div>
                       ))}
                     </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <section className="kpi-grid kpi-grid-3">
+            <div className="kpi-card">
+              <div className="kpi-icon gold">
+                <Clock3 size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{watchOnce.count}</div>
+                <div className="kpi-label">Einmalig vorgemerkt</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon blue">
+                <HardDrive size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{watchOnce.totalSizeFormatted}</div>
+                <div className="kpi-label">Speicher danach frei</div>
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-icon green">
+                <Sparkles size={19} />
+              </div>
+              <div className="kpi-content">
+                <div className="kpi-value">{watchOnce.uhdCount}</div>
+                <div className="kpi-label">4K Ultra HD</div>
+              </div>
+            </div>
+          </section>
+
+          {watchOnce.items.length === 0 ? (
+            <div className="empty-state">
+              <Clock3 size={32} strokeWidth={1.5} color="var(--gold)" />
+              <h3>Keine Filme vorgemerkt</h3>
+              <p>
+                Klicke unter <strong>Jellyfin → Filme</strong> bei einem Film einfach auf{' '}
+                <strong>„Einmalig“</strong>, um ihn hier für nach dem Schauen (zum Löschen) zu merken.
+              </p>
+            </div>
+          ) : (
+            <div className="jf-results">
+              {watchOnce.items.map((item) => (
+                <article key={item.jellyfinId} className="jf-card">
+                  <a
+                    href={item.webUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="jf-poster"
+                    title="In Jellyfin öffnen"
+                  >
+                    {item.posterUrl ? (
+                      <img src={item.posterUrl} alt={item.title} loading="lazy" />
+                    ) : (
+                      <Film size={24} />
+                    )}
+                  </a>
+
+                  <div style={{ minWidth: 0 }}>
+                    <div className="jf-head">
+                      <div style={{ minWidth: 0 }}>
+                        <h3 className="jf-title">
+                          <a
+                            href={item.webUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                          >
+                            {item.title}
+                            <ExternalLink size={13} color="var(--text-muted)" />
+                          </a>
+                        </h3>
+                        <div className="jf-meta-line">
+                          <span>{item.year || '—'}</span>
+                          <span className="badge badge-gold">{item.sizeFormatted}</span>
+                          {item.quality ? (
+                            <span className={`badge ${item.quality === '4K UHD' ? 'badge-uhd' : 'badge-dark'}`}>
+                              {item.quality}
+                            </span>
+                          ) : null}
+                          {item.hdr ? <span className="badge badge-dark">{item.hdr}</span> : null}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleRemoveWatchOnce(item.jellyfinId)}
+                          title="Aus der Liste entfernen (löscht nichts auf Jellyfin)"
+                        >
+                          <Trash2 size={12} /> Entfernen
+                        </button>
+                        <a
+                          href={item.webUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-primary btn-sm"
+                        >
+                          In Jellyfin öffnen <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    </div>
+
+                    {item.filePath ? (
+                      <div className="jf-path-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <FolderOpen size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                          <span className="jf-path" title={item.filePath}>
+                            {item.filePath}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
+                        >
+                          {copiedId === item.jellyfinId ? (
+                            <>
+                              <Check size={12} color="#34d399" /> Kopiert
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={12} /> Kopieren
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </article>
               ))}

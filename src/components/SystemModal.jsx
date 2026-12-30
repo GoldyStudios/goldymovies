@@ -37,6 +37,7 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [checkedAt, setCheckedAt] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +56,30 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleCheckUpdate = async () => {
+    setBusy('check');
+    setError('');
+    setStatusMsg('');
+    try {
+      const ver = await api.getSystemVersion(true);
+      setVersion(ver);
+      setCheckedAt(new Date());
+      if (ver.updateAvailable) {
+        setStatusMsg(`Update verfügbar: v${ver.latestVersion} (installiert: v${ver.currentVersion}).`);
+        onNotify?.(`Update v${ver.latestVersion} verfügbar`);
+      } else if (!ver.latestVersion) {
+        setError('GitHub konnte gerade nicht erreicht werden. Bitte später erneut prüfen.');
+      } else {
+        setStatusMsg(`Alles aktuell — auf GitHub liegt v${ver.latestVersion}.`);
+        onNotify?.('Alles aktuell');
+      }
+    } catch (err) {
+      setError(err.message || 'Versionsprüfung fehlgeschlagen.');
+    } finally {
+      setBusy('');
+    }
+  };
 
   const handleCreateBackup = async () => {
     setBusy('backup');
@@ -186,16 +211,23 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
                   <span className="badge badge-green">Aktuell</span>
                 )}
               </div>
+              {checkedAt ? (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                  Zuletzt geprüft: {checkedAt.toLocaleTimeString('de-DE')} Uhr
+                  {version?.latestVersion ? ` · GitHub: v${version.latestVersion}` : ''}
+                </div>
+              ) : null}
             </div>
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => api.getSystemVersion(true).then(setVersion)}
+                onClick={handleCheckUpdate}
                 disabled={Boolean(busy)}
               >
-                <RefreshCw size={13} /> Prüfen
+                <RefreshCw size={13} className={busy === 'check' ? 'spin' : ''} />
+                {busy === 'check' ? 'Prüft…' : 'Prüfen'}
               </button>
               <button
                 type="button"

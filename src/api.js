@@ -102,6 +102,19 @@ export const api = {
   getJellyfinDuplicates: (refresh = false) =>
     request(`/api/jellyfin/duplicates${refresh ? '?refresh=1' : ''}`),
 
+  getJellyfinWatchOnce: () => request('/api/jellyfin/watch-once'),
+
+  addJellyfinWatchOnce: (payload) =>
+    request('/api/jellyfin/watch-once', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeJellyfinWatchOnce: (jellyfinId) =>
+    request(`/api/jellyfin/watch-once/${encodeURIComponent(jellyfinId)}`, {
+      method: 'DELETE',
+    }),
+
   getSettings: () => request('/api/settings'),
 
   saveSettings: (payload) =>

@@ -14,6 +14,9 @@ if [ -f data/goldymovies.db ]; then
   cp data/goldymovies.db data/.update-preserve.db
 fi
 
+echo "→ Stashe lokale Dateiänderungen (z. B. db-shm/db-wal)…"
+git stash push -m "pre-update-${STAMP}" || true
+
 echo "→ Hole Updates aus Git…"
 git pull --ff-only
 
