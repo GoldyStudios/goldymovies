@@ -1025,7 +1025,16 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                                   <div className="season-meta">
                                     {season.episodeCount}{' '}
                                     {season.episodeCount === 1 ? 'Folge' : 'Folgen'}
+                                    {season.avgSizeFormatted && season.avgSizeFormatted !== '—'
+                                      ? ` · Ø ${season.avgSizeFormatted}`
+                                      : ''}
                                   </div>
+                                  {season.largestEpisodeFormatted ? (
+                                    <div className="season-meta" style={{ fontSize: 10.5 }}>
+                                      Größte: {season.largestEpisodeLabel ? `${season.largestEpisodeLabel} ` : ''}
+                                      ({season.largestEpisodeFormatted})
+                                    </div>
+                                  ) : null}
                                 </div>
                                 <div className="season-size">{season.sizeFormatted}</div>
                               </a>

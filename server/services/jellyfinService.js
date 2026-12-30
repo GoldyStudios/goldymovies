@@ -425,7 +425,7 @@ async function fetchAllJellyfinSeries({ jellyfinUrl, jellyfinApiKey }, forceRefr
   const episodeParams = new URLSearchParams({
     Recursive: 'true',
     IncludeItemTypes: 'Episode',
-    Fields: 'Path,MediaSources,SeriesId,SeriesName,SeasonId,SeasonName,ParentIndexNumber',
+    Fields: 'Path,MediaSources,SeriesId,SeriesName,SeasonId,SeasonName,ParentIndexNumber,IndexNumber',
   });
 
   const [seriesRes, episodesRes] = await Promise.all([
@@ -487,6 +487,8 @@ async function fetchAllJellyfinSeries({ jellyfinUrl, jellyfinApiKey }, forceRefr
         name: seasonLabel,
         episodeCount: 0,
         sizeBytes: 0,
+        largestEpisodeBytes: 0,
+        largestEpisodeLabel: null,
         webUrl: ep.SeasonId
           ? `${jellyfinUrl}/web/index.html#!/details?id=${ep.SeasonId}`
           : series.webUrl,
@@ -496,6 +498,12 @@ async function fetchAllJellyfinSeries({ jellyfinUrl, jellyfinApiKey }, forceRefr
     const season = series.seasonsMap.get(seasonKey);
     season.episodeCount += 1;
     season.sizeBytes += epSize;
+    if (epSize > season.largestEpisodeBytes) {
+      season.largestEpisodeBytes = epSize;
+      season.largestEpisodeLabel = ep.IndexNumber
+        ? `F${ep.IndexNumber}`
+        : ep.Name || null;
+    }
   }
 
   const mapped = Array.from(seriesMap.values()).map((s) => {
@@ -508,6 +516,8 @@ async function fetchAllJellyfinSeries({ jellyfinUrl, jellyfinApiKey }, forceRefr
       .map((st) => ({
         ...st,
         sizeFormatted: formatBytes(st.sizeBytes),
+        avgSizeFormatted: st.episodeCount > 0 ? formatBytes(Math.round(st.sizeBytes / st.episodeCount)) : '—',
+        largestEpisodeFormatted: st.largestEpisodeBytes > 0 ? formatBytes(st.largestEpisodeBytes) : null,
       }));
 
     return {

@@ -159,7 +159,11 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
       const res = await api.runUpdate();
       setMigrations(res.migrations || null);
       setStatusMsg(res.message || 'Update installiert.');
-      onNotify?.('Update installiert');
+      onNotify?.('Update installiert – Neustart…');
+      if (res.restarting) {
+        setTimeout(() => window.location.reload(), 4500);
+        return;
+      }
       await load();
       onDataChanged?.();
     } catch (err) {
@@ -294,7 +298,10 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <a href="/api/system/export/csv" download className="btn btn-secondary btn-sm">
+                <Download size={13} /> CSV
+              </a>
               <a href="/api/system/backup" download className="btn btn-secondary btn-sm">
                 <Download size={13} /> DB laden
               </a>

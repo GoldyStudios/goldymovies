@@ -146,6 +146,84 @@ router.get('/backup', (_req, res, next) => {
   }
 });
 
+// GET /api/system/export/csv  -> UTF-8 CSV (Excel-kompatibel mit ';') inkl. Boxset-Inhalten
+function csvCell(val) {
+  if (val === null || val === undefined) return '';
+  const str = String(val).replace(/\r?\n/g, ' ');
+  if (str.includes(';') || str.includes('"')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+router.get('/export/csv', (_req, res) => {
+  const movies = db
+    .prepare(
+      `SELECT * FROM movies
+       ORDER BY list_type ASC, lower(title) ASC`
+    )
+    .all();
+
+  const itemRows = db
+    .prepare('SELECT boxset_id, title, year FROM boxset_items ORDER BY sort_order ASC, year ASC, id ASC')
+    .all();
+
+  const itemsByBox = new Map();
+  for (const row of itemRows) {
+    if (!itemsByBox.has(row.boxset_id)) itemsByBox.set(row.boxset_id, []);
+    itemsByBox.get(row.boxset_id).push(row.year ? `${row.title} (${row.year})` : row.title);
+  }
+
+  const headers = [
+    'Liste',
+    'Titel',
+    'Jahr',
+    'Format',
+    'Edition',
+    'Enthaltene Filme',
+    'IMDb-ID',
+    'Bewertung',
+    'Regie',
+    'Genre',
+    'Tonformat',
+    'Regal',
+    'Prioritaet',
+    'Zielpreis',
+    'Notizen',
+  ];
+
+  const lines = [headers.join(';')];
+  for (const m of movies) {
+    const contained = (itemsByBox.get(m.id) || []).join(' | ');
+    lines.push(
+      [
+        m.list_type === 'wishlist' ? 'Wunschliste' : 'Sammlung',
+        m.title,
+        m.year,
+        m.format,
+        m.edition,
+        contained,
+        m.imdb_id,
+        m.imdb_rating,
+        m.director,
+        m.genre,
+        m.audio_format,
+        m.shelf_location,
+        m.list_type === 'wishlist' ? m.priority : '',
+        m.target_price,
+        m.notes,
+      ]
+        .map(csvCell)
+        .join(';')
+    );
+  }
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="bluray-sammlung-${dateStamp}.csv"`);
+  res.send(`\uFEFF${lines.join('\r\n')}`);
+});
+
 // GET /api/system/backups (Liste aller gespeicherten Backups in data/backups/)
 router.get('/backups', (_req, res) => {
   res.json({
@@ -264,13 +342,25 @@ router.post('/update', async (_req, res) => {
 
     res.json({
       ok: true,
-      message: 'Update erfolgreich installiert und Datenbank migriert (alle Daten erhalten).',
+      restarting: true,
+      message: 'Update installiert & Datenbank migriert – Server startet automatisch neu…',
       pullOutput: pull.stdout.trim(),
       safetyBackup,
       migrationResult,
       migrations: getMigrationStatus(),
       currentVersion: readLocalVersion(),
     });
+
+    // Sauber beenden, damit systemd (Restart=always) sofort den neuen Backend-Code lädt
+    setTimeout(() => {
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+        db.close();
+      } catch {
+        // ignore close errors
+      }
+      process.exit(0);
+    }, 600).unref();
   } catch (err) {
     if (tempDbCopy && fs.existsSync(tempDbCopy)) {
       try {
