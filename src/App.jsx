@@ -147,10 +147,13 @@ export default function App() {
     if (editingMovie?.id) {
       const updated = await api.updateMovie(editingMovie.id, payload);
       setSelectedMovie((prev) => (prev?.id === updated.id ? updated : prev));
-      notify('Film aktualisiert');
+      notify('Aktualisiert');
     } else {
       await api.createMovie(payload);
-      notify('Film hinzugefügt');
+      if (payload.listType === 'wishlist' || payload.listType === 'collection') {
+        setActiveTab(payload.listType);
+      }
+      notify(payload.listType === 'wishlist' ? 'Auf Wunschliste gespeichert' : 'Zur Sammlung hinzugefügt');
     }
     setShowFormModal(false);
     setEditingMovie(null);

@@ -81,6 +81,22 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
     }
   };
 
+  const handleSendDiscord = async () => {
+    setBusy('discord');
+    setError('');
+    setStatusMsg('');
+    try {
+      const res = await api.sendDiscordBackup();
+      setBackups(res.backups || []);
+      setStatusMsg(`Backup an Discord gesendet (${res.backup.filename}).`);
+      onNotify?.('Backup an Discord gesendet');
+    } catch (err) {
+      setError(err.message || 'Discord-Versand fehlgeschlagen.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const handleCreateBackup = async () => {
     setBusy('backup');
     setError('');
@@ -298,21 +314,31 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <a href="/api/system/export/csv" download className="btn btn-secondary btn-sm">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <a href="/api/system/export/csv" download className="btn btn-secondary btn-sm" title="CSV exportieren">
                 <Download size={13} /> CSV
               </a>
-              <a href="/api/system/backup" download className="btn btn-secondary btn-sm">
-                <Download size={13} /> DB laden
+              <a href="/api/system/backup" download className="btn btn-secondary btn-sm" title="Aktuelle DB herunterladen">
+                <Download size={13} /> DB
               </a>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleSendDiscord}
+                disabled={Boolean(busy)}
+                title="Backup jetzt an Discord-Webhook senden"
+              >
+                {busy === 'discord' ? <Loader2 size={13} className="spin" /> : <ArrowUpCircle size={13} />}
+                Discord
+              </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={handleCreateBackup}
                 disabled={Boolean(busy)}
+                title="Backup erstellen"
               >
                 {busy === 'backup' ? <Loader2 size={13} className="spin" /> : <Plus size={13} />}
-                Backup erstellen
               </button>
             </div>
           </div>

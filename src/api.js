@@ -77,6 +77,13 @@ export const api = {
   getImdbTitle: (imdbId, refresh = false) =>
     request(`/api/imdb/title/${encodeURIComponent(imdbId)}${refresh ? '?refresh=1' : ''}`),
 
+  getImdbPosters: ({ imdbId = '', q = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (imdbId) params.set('imdbId', imdbId);
+    if (q) params.set('q', q);
+    return request(`/api/imdb/posters?${params.toString()}`);
+  },
+
   getJellyfinStatus: () => request('/api/jellyfin/status'),
 
   searchJellyfin: ({ q = '', sizeFilter = 'all', quality = 'all', sort = 'recent', limit = 60, refresh = false } = {}) => {
@@ -158,6 +165,11 @@ export const api = {
 
   runUpdate: () =>
     request('/api/system/update', {
+      method: 'POST',
+    }),
+
+  sendDiscordBackup: () =>
+    request('/api/system/backup/discord', {
       method: 'POST',
     }),
 };

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getEffectiveConfig } from '../db.js';
-import { getImdbTitle, searchImdb } from '../services/imdbService.js';
+import { getAvailablePosters, getImdbTitle, searchImdb } from '../services/imdbService.js';
 
 const router = Router();
 
@@ -40,6 +40,21 @@ router.get('/title/:imdbId', async (req, res, next) => {
       tmdbConfigured: Boolean(effective.tmdbApiKey),
       omdbConfigured: Boolean(effective.omdbApiKey),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/imdb/posters?imdbId=&q=
+router.get('/posters', async (req, res, next) => {
+  try {
+    const effective = getEffectiveConfig();
+    const data = await getAvailablePosters({
+      imdbId: String(req.query.imdbId || '').trim(),
+      query: String(req.query.q || '').trim(),
+      tmdbApiKey: effective.tmdbApiKey,
+    });
+    res.json(data);
   } catch (err) {
     next(err);
   }

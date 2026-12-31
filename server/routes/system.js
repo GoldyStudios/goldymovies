@@ -9,11 +9,13 @@ import {
   createBackup,
   db,
   getBackupFilePath,
+  getEffectiveConfig,
   getMigrationStatus,
   listBackups,
   restoreBackup,
   runMigrations,
 } from '../db.js';
+import { sendBackupToDiscord } from '../services/discordService.js';
 
 const execFileAsync = promisify(execFile);
 const router = Router();
@@ -284,7 +286,28 @@ router.post('/migrate', (_req, res, next) => {
   }
 });
 
-// POST /api/system/update (sicheres Update: Backup -> DB schützen -> git pull -> npm ci -> build -> migrate)
+// POST /api/system/backup/discord  -> sendet aktuelles DB-Backup an den Discord-Webhook
+router.post('/backup/discord', async (_req, res) => {
+  try {
+    const effective = getEffectiveConfig();
+    if (!effective.discordWebhookUrl) {
+      return res.status(400).json({ error: 'Kein Discord-Webhook in den Einstellungen hinterlegt.' });
+    }
+    const backup = createBackup('discord');
+    const movieCount = db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0;
+    const result = await sendBackupToDiscord(getBackupFilePath(backup.filename), {
+      webhookUrl: effective.discordWebhookUrl,
+      reason: 'Manuelles Backup',
+      version: readLocalVersion(),
+      movieCount,
+    });
+    res.json({ ok: true, backup, discord: result, backups: listBackups() });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Discord-Backup fehlgeschlagen.' });
+  }
+});
+
+// POST /api/system/update (sicheres Update: Backup -> Discord -> DB schützen -> git pull -> npm ci -> build -> migrate -> auto-restart)
 router.post('/update', async (_req, res) => {
   const isGitRepo = fs.existsSync(path.join(rootDir, '.git'));
   if (!isGitRepo) {
@@ -299,6 +322,23 @@ router.post('/update', async (_req, res) => {
   try {
     // 1. Sicherheitsbackup in data/backups/ (nicht von Git verfolgt!)
     safetyBackup = createBackup('pre-update');
+
+    // 1b. Optionales Backup an Discord-Webhook senden (darf das Update niemals blockieren)
+    let discordBackup = null;
+    try {
+      const effective = getEffectiveConfig();
+      if (effective.discordWebhookUrl) {
+        const movieCount = db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0;
+        discordBackup = await sendBackupToDiscord(getBackupFilePath(safetyBackup.filename), {
+          webhookUrl: effective.discordWebhookUrl,
+          reason: 'Vor Update',
+          version: readLocalVersion(),
+          movieCount,
+        });
+      }
+    } catch (discordErr) {
+      discordBackup = { sent: false, error: discordErr.message };
+    }
 
     // 2. Aktive DB zusätzlich sichern, damit git pull niemals lokale Daten überschreibt
     tempDbCopy = path.join(rootDir, 'data', `.update-preserve-${Date.now()}.db`);
@@ -346,6 +386,7 @@ router.post('/update', async (_req, res) => {
       message: 'Update installiert & Datenbank migriert – Server startet automatisch neu…',
       pullOutput: pull.stdout.trim(),
       safetyBackup,
+      discordBackup,
       migrationResult,
       migrations: getMigrationStatus(),
       currentVersion: readLocalVersion(),

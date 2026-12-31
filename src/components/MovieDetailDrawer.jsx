@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Loader2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -38,6 +39,10 @@ export function MovieDetailDrawer({
   const [boxQuery, setBoxQuery] = useState('');
   const [boxResults, setBoxResults] = useState([]);
   const [boxSearching, setBoxSearching] = useState(false);
+  const [showCoverPicker, setShowCoverPicker] = useState(false);
+  const [coverPosters, setCoverPosters] = useState([]);
+  const [coverLoading, setCoverLoading] = useState(false);
+  const [customCoverUrl, setCustomCoverUrl] = useState('');
 
   useEffect(() => {
     if (!showAddBoxItem || boxQuery.trim().length < 2) {
@@ -93,6 +98,31 @@ export function MovieDetailDrawer({
     onMovieUpdated?.(updated);
   };
 
+  const handleOpenCoverPicker = async () => {
+    const next = !showCoverPicker;
+    setShowCoverPicker(next);
+    if (!next) return;
+    setCoverLoading(true);
+    try {
+      const imdbId = movie.imdbId || movie.boxsetItems?.[0]?.imdbId || '';
+      const q = movie.title || movie.boxsetItems?.[0]?.title || '';
+      const res = await api.getImdbPosters({ imdbId, q });
+      setCoverPosters(res.posters || []);
+    } catch {
+      setCoverPosters([]);
+    } finally {
+      setCoverLoading(false);
+    }
+  };
+
+  const handleSelectCover = async (url) => {
+    if (!url || !url.trim()) return;
+    const updated = await api.updateMovie(movie.id, { posterUrl: url.trim() });
+    onMovieUpdated?.(updated);
+    setShowCoverPicker(false);
+    setCustomCoverUrl('');
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
@@ -146,46 +176,119 @@ export function MovieDetailDrawer({
               ) : null}
             </div>
 
-            {movie.imdbUrl ? (
-              <div style={{ marginTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <a
-                  href={movie.imdbUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  <ExternalLink size={13} /> IMDb
-                </a>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleRefresh}
-                  disabled={refreshing}
-                  type="button"
-                >
-                  <RefreshCw size={13} className={refreshing ? 'spin' : ''} />
-                  Daten aktualisieren
-                </button>
-              </div>
-            ) : null}
+            <div style={{ marginTop: '12px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-secondary btn-sm btn-icon"
+                onClick={handleOpenCoverPicker}
+                title="Cover / Bild ändern"
+                type="button"
+              >
+                <ImageIcon size={14} />
+              </button>
+              {movie.imdbUrl ? (
+                <>
+                  <a
+                    href={movie.imdbUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    title="Auf IMDb öffnen"
+                  >
+                    IMDb <ExternalLink size={12} />
+                  </a>
+                  <button
+                    className="btn btn-secondary btn-sm btn-icon"
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                    title="TMDb/IMDb-Daten aktualisieren"
+                    type="button"
+                  >
+                    <RefreshCw size={13} className={refreshing ? 'spin' : ''} />
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
+
+        {showCoverPicker ? (
+          <div className="detail-section">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div className="detail-item-label" style={{ marginBottom: 0 }}>
+                Cover auswählen
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: 4 }}
+                onClick={() => setShowCoverPicker(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+              <input
+                className="input"
+                placeholder="Eigene Bild-URL einfügen…"
+                value={customCoverUrl}
+                onChange={(e) => setCustomCoverUrl(e.target.value)}
+                style={{ fontSize: 12.5, padding: '7px 10px' }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => handleSelectCover(customCoverUrl)}
+                disabled={!customCoverUrl.trim()}
+              >
+                OK
+              </button>
+            </div>
+
+            {coverLoading ? (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Loader2 size={13} className="spin" /> Lade Cover…
+              </div>
+            ) : coverPosters.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                Keine alternativen TMDb-Cover gefunden — füge oben eine Bild-URL ein.
+              </div>
+            ) : (
+              <div className="poster-picker-grid">
+                {coverPosters.map((p) => (
+                  <button
+                    key={p.url}
+                    type="button"
+                    className={`poster-picker-item ${movie.posterUrl === p.url ? 'active' : ''}`}
+                    onClick={() => handleSelectCover(p.url)}
+                    title={`Cover wählen (${p.lang.toUpperCase()})`}
+                  >
+                    <img src={p.url} alt="Cover Option" loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
 
         <div className="drawer-actions">
           <button
             className="btn btn-primary btn-sm"
             onClick={() => onMove(movie)}
             type="button"
+            title={movie.listType === 'wishlist' ? 'In Sammlung übernehmen' : 'Auf Wunschliste verschieben'}
           >
             <ArrowRightLeft size={13} />
-            {movie.listType === 'wishlist' ? 'In Sammlung übernehmen' : 'Auf Wunschliste'}
+            {movie.listType === 'wishlist' ? 'Sammlung' : 'Wunschliste'}
           </button>
 
           <button
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm btn-icon"
             onClick={() => onCheckJellyfin(movie.title)}
             type="button"
+            title="In Jellyfin suchen"
           >
-            <Server size={13} /> In Jellyfin prüfen
+            <Server size={14} />
           </button>
         </div>
 

@@ -7,6 +7,7 @@ export function SettingsModal({ onClose, onSaved }) {
   const [jellyfinApiKey, setJellyfinApiKey] = useState('');
   const [tmdbApiKey, setTmdbApiKey] = useState('');
   const [omdbApiKey, setOmdbApiKey] = useState('');
+  const [discordWebhookUrl, setDiscordWebhookUrl] = useState('');
   const [meta, setMeta] = useState(null);
   const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -28,12 +29,14 @@ export function SettingsModal({ onClose, onSaved }) {
         jellyfinApiKey,
         tmdbApiKey,
         omdbApiKey,
+        discordWebhookUrl,
       });
       setMeta(res);
       setStatus(res.jellyfinStatus);
       setJellyfinApiKey('');
       setTmdbApiKey('');
       setOmdbApiKey('');
+      setDiscordWebhookUrl('');
       onSaved?.(res.jellyfinStatus);
     } finally {
       setSaving(false);
@@ -145,6 +148,30 @@ export function SettingsModal({ onClose, onSaved }) {
             </div>
             <div className="hint-box">
               Mit TMDb werden automatisch <strong>deutsche Titel, Handlungen, Poster, Laufzeit, Regie, Besetzung & die IMDb-Verknüpfung</strong> geladen.
+            </div>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <strong style={{ fontSize: 14 }}>Discord Backup-Webhook (optional)</strong>
+            <div className="field">
+              <label className="label">
+                Webhook-URL{' '}
+                {meta?.hasDiscordWebhook ? (
+                  <span style={{ color: 'var(--green)' }}>
+                    (aktiv: {meta.discordWebhookMasked})
+                  </span>
+                ) : null}
+              </label>
+              <input
+                className="input"
+                type="password"
+                value={discordWebhookUrl}
+                onChange={(e) => setDiscordWebhookUrl(e.target.value)}
+                placeholder={meta?.hasDiscordWebhook ? 'Leer lassen zum Beibehalten' : 'https://discord.com/api/webhooks/...'}
+              />
+            </div>
+            <div className="hint-box">
+              Sendet vor jedem Update automatisch eine Kopie von <code>goldymovies.db</code> als Datei-Anhang an diesen Discord-Channel.
             </div>
           </div>
 

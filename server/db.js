@@ -271,12 +271,14 @@ export function getEffectiveConfig() {
   const dbOmdb = getSetting('omdb_api_key', '');
   const dbJfUrl = getSetting('jellyfin_url', '');
   const dbJfKey = getSetting('jellyfin_api_key', '');
+  const dbDiscord = getSetting('discord_webhook_url', '');
 
   return {
     tmdbApiKey: (dbTmdb || config.tmdbApiKey || '').trim(),
     omdbApiKey: (dbOmdb || config.omdbApiKey || '').trim(),
     jellyfinUrl: (dbJfUrl || config.jellyfinUrl || '').trim().replace(/\/+$/, ''),
     jellyfinApiKey: (dbJfKey || config.jellyfinApiKey || '').trim(),
+    discordWebhookUrl: (dbDiscord || config.discordWebhookUrl || '').trim(),
   };
 }
 

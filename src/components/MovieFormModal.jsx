@@ -191,8 +191,10 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
     setSaving(true);
     setError('');
     try {
+      const targetList = form.listType === 'wishlist' ? 'wishlist' : 'collection';
       await onSave({
         ...form,
+        listType: targetList,
         title: form.title.trim(),
         format: '4K UHD',
         edition: entryType === 'boxset' ? 'Boxset' : form.edition === 'Boxset' ? 'Standard' : form.edition,
@@ -578,7 +580,9 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
                 : isEditing
                   ? 'Speichern'
                   : entryType === 'boxset'
-                    ? `Filmbox speichern${boxItems.length ? ` (${boxItems.length})` : ''}`
+                    ? form.listType === 'wishlist'
+                      ? `Box auf Wunschliste${boxItems.length ? ` (${boxItems.length})` : ''}`
+                      : `Box in Sammlung${boxItems.length ? ` (${boxItems.length})` : ''}`
                     : form.listType === 'wishlist'
                       ? 'Auf Wunschliste'
                       : 'Zur Sammlung'}

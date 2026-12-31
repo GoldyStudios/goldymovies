@@ -371,8 +371,8 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div className="filter-pills">
+        <div className="jf-header-actions">
+          <div className="filter-pills jf-subtabs">
             <button
               type="button"
               className={`pill ${mode === 'movies' ? 'active' : ''}`}
@@ -685,52 +685,44 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <div className="jf-card-actions">
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-sm btn-icon"
                             style={
                               item.isWatchOnce
                                 ? { borderColor: 'rgba(234, 179, 8, 0.45)', color: 'var(--gold)', background: 'var(--gold-soft)' }
                                 : undefined
                             }
                             onClick={() => handleToggleWatchOnce(item)}
-                            title="Für einmaliges Anschauen vormerken (nur lokal gespeichert)"
+                            title={item.isWatchOnce ? 'Von „Einmalig“ entfernen' : 'Als „Einmalig“ markieren'}
+                            aria-label="Einmalig"
                           >
-                            <Clock3 size={12} />
-                            {item.isWatchOnce ? 'Einmalig ✓' : 'Einmalig'}
+                            <Clock3 size={14} />
                           </button>
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-sm btn-icon"
                             style={
                               item.isShrink
                                 ? { borderColor: 'rgba(56, 189, 248, 0.45)', color: 'var(--blue)', background: 'var(--blue-soft)' }
                                 : undefined
                             }
                             onClick={() => handleToggleShrink(item)}
-                            title="Zum Verkleinern vormerken (nur lokal gespeichert)"
+                            title={item.isShrink ? 'Von „Verkleinern“ entfernen' : 'Zum „Verkleinern“ markieren'}
+                            aria-label="Verkleinern"
                           >
-                            <Minimize2 size={12} />
-                            {item.isShrink ? 'Verkleinern ✓' : 'Verkleinern'}
+                            <Minimize2 size={14} />
                           </button>
-                          {item.imdbUrl ? (
-                            <a
-                              href={item.imdbUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-secondary btn-sm"
-                            >
-                              IMDb <ExternalLink size={12} />
-                            </a>
-                          ) : null}
                           <a
                             href={item.webUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="btn btn-primary btn-sm"
+                            className="btn btn-primary btn-sm btn-icon"
+                            title="In Jellyfin öffnen"
+                            aria-label="In Jellyfin öffnen"
                           >
-                            In Jellyfin öffnen <ExternalLink size={12} />
+                            <ExternalLink size={14} />
                           </a>
                         </div>
                       </div>
@@ -1319,22 +1311,25 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="jf-card-actions">
                         <button
                           type="button"
-                          className="btn btn-danger btn-sm"
+                          className="btn btn-danger btn-sm btn-icon"
                           onClick={() => handleRemoveWatchOnce(item.jellyfinId)}
-                          title="Aus der Liste entfernen (löscht nichts auf Jellyfin)"
+                          title="Aus Liste entfernen"
+                          aria-label="Entfernen"
                         >
-                          <Trash2 size={12} /> Entfernen
+                          <Trash2 size={14} />
                         </button>
                         <a
                           href={item.webUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-primary btn-sm btn-icon"
+                          title="In Jellyfin öffnen"
+                          aria-label="In Jellyfin öffnen"
                         >
-                          In Jellyfin öffnen <ExternalLink size={12} />
+                          <ExternalLink size={14} />
                         </a>
                       </div>
                     </div>
@@ -1457,22 +1452,25 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="jf-card-actions">
                         <button
                           type="button"
-                          className="btn btn-danger btn-sm"
+                          className="btn btn-danger btn-sm btn-icon"
                           onClick={() => handleRemoveShrink(item.jellyfinId)}
-                          title="Aus der Liste entfernen (löscht nichts auf Jellyfin)"
+                          title="Aus Liste entfernen"
+                          aria-label="Entfernen"
                         >
-                          <Trash2 size={12} /> Entfernen
+                          <Trash2 size={14} />
                         </button>
                         <a
                           href={item.webUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-primary btn-sm btn-icon"
+                          title="In Jellyfin öffnen"
+                          aria-label="In Jellyfin öffnen"
                         >
-                          In Jellyfin öffnen <ExternalLink size={12} />
+                          <ExternalLink size={14} />
                         </a>
                       </div>
                     </div>

@@ -19,6 +19,8 @@ function buildResponse(effective, extra = {}) {
     tmdbApiKeyMasked: maskSecret(effective.tmdbApiKey),
     hasOmdbApiKey: Boolean(effective.omdbApiKey),
     omdbApiKeyMasked: maskSecret(effective.omdbApiKey),
+    hasDiscordWebhook: Boolean(effective.discordWebhookUrl),
+    discordWebhookMasked: maskSecret(effective.discordWebhookUrl),
     jellyfinReadOnly: true,
     ...extra,
   };
@@ -53,6 +55,12 @@ router.put('/', async (req, res) => {
     setSetting('omdb_api_key', body.omdbApiKey.trim());
   } else if (body.clearOmdbApiKey === true) {
     setSetting('omdb_api_key', '');
+  }
+
+  if (typeof body.discordWebhookUrl === 'string' && body.discordWebhookUrl.trim()) {
+    setSetting('discord_webhook_url', body.discordWebhookUrl.trim());
+  } else if (body.clearDiscordWebhook === true) {
+    setSetting('discord_webhook_url', '');
   }
 
   const effective = getEffectiveConfig();

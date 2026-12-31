@@ -317,3 +317,60 @@ export async function getImdbTitle(identifier, { tmdbApiKey = '', omdbApiKey = '
 
   return { ...detail, cached: false };
 }
+
+export async function getAvailablePosters({ imdbId = '', query = '', tmdbApiKey = '' } = {}) {
+  if (!tmdbApiKey) {
+    return { posters: [], source: 'none' };
+  }
+
+  let tmdbId = null;
+
+  if (imdbId && /^tt\d+$/.test(String(imdbId).trim())) {
+    try {
+      const findUrl = `${TMDB_API_BASE}/find/${encodeURIComponent(imdbId.trim())}?api_key=${encodeURIComponent(tmdbApiKey)}&external_source=imdb_id&language=de-DE`;
+      const findData = await fetchJsonWithTimeout(findUrl, 7000);
+      tmdbId = findData?.movie_results?.[0]?.id || null;
+    } catch {
+      tmdbId = null;
+    }
+  }
+
+  if (!tmdbId && query && String(query).trim().length >= 2) {
+    try {
+      const res = await searchViaTmdb(String(query).trim(), tmdbApiKey);
+      tmdbId = res?.[0]?.tmdbId || null;
+    } catch {
+      tmdbId = null;
+    }
+  }
+
+  if (!tmdbId) {
+    return { posters: [], source: 'tmdb' };
+  }
+
+  const imgUrl = `${TMDB_API_BASE}/movie/${tmdbId}/images?api_key=${encodeURIComponent(tmdbApiKey)}&include_image_language=de,en,null`;
+  const data = await fetchJsonWithTimeout(imgUrl, 8000);
+  const raw = Array.isArray(data?.posters) ? data.posters : [];
+
+  // Deutsche Poster zuerst, dann englische / sprachneutrale, nach Bewertung sortiert
+  const sorted = [...raw].sort((a, b) => {
+    const langRank = (l) => (l === 'de' ? 0 : l === 'en' ? 1 : 2);
+    return langRank(a.iso_639_1) - langRank(b.iso_639_1) || (b.vote_average || 0) - (a.vote_average || 0);
+  });
+
+  const seen = new Set();
+  const posters = [];
+  for (const p of sorted) {
+    if (!p?.file_path || seen.has(p.file_path)) continue;
+    seen.add(p.file_path);
+    posters.push({
+      url: `${TMDB_IMAGE_BASE}${p.file_path}`,
+      lang: p.iso_639_1 || 'neutral',
+      width: p.width || null,
+      height: p.height || null,
+    });
+    if (posters.length >= 24) break;
+  }
+
+  return { posters, source: 'tmdb' };
+}
