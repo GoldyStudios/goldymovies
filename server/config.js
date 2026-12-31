@@ -17,5 +17,6 @@ export const config = {
   jellyfinUrl: (process.env.JELLYFIN_URL || '').trim().replace(/\/+$/, ''),
   jellyfinApiKey: (process.env.JELLYFIN_API_KEY || '').trim(),
   discordWebhookUrl: (process.env.DISCORD_WEBHOOK_URL || '').trim(),
+  panelUrl: (process.env.PANEL_URL || '').trim().replace(/\/+$/, ''),
   clientDistDir: path.join(rootDir, 'dist'),
 };

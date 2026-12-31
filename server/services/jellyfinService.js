@@ -323,7 +323,7 @@ function matchesSizeFilter(sizeBytes, sizeFilter) {
 export async function searchJellyfinMovies(
   query,
   { jellyfinUrl, jellyfinApiKey },
-  { limit = 60, sizeFilter = 'all', quality = 'all', sort = 'recent', refresh = false } = {}
+  { limit = 60, sizeFilter = 'all', quality = 'all', sort = 'recent', ownedOnly = false, refresh = false } = {}
 ) {
   if (!jellyfinUrl || !jellyfinApiKey) {
     throw new Error('Jellyfin ist nicht konfiguriert. Bitte URL und API-Key in den Einstellungen hinterlegen.');
@@ -355,6 +355,10 @@ export async function searchJellyfinMovies(
     }
 
     if (quality && quality !== 'all' && item.quality?.badge !== quality) {
+      return false;
+    }
+
+    if (ownedOnly && item.localStatus?.listType !== 'collection') {
       return false;
     }
 

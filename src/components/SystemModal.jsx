@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   X,
   Download,
+  Upload,
   RotateCcw,
   Plus,
   RefreshCw,
@@ -38,6 +39,7 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [checkedAt, setCheckedAt] = useState(null);
+  const fileInputRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -81,12 +83,45 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
     }
   };
 
+  const handleUploadBackup = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (
+      !window.confirm(
+        `Backup „${file.name}“ importieren?\nDer aktuelle Stand wird vorher automatisch gesichert und fehlende Spalten/Tabellen werden non-destruktiv ergänzt.`
+      )
+    ) {
+      return;
+    }
+    setBusy('upload');
+    setError('');
+    setStatusMsg('');
+    try {
+      const res = await api.uploadBackup(file);
+      setBackups(res.backups || []);
+      setMigrations(res.migrations || null);
+      const added = res.addedColumns?.length || 0;
+      setStatusMsg(
+        `Backup importiert (${res.counts?.collection ?? 0} Sammlung, ${res.counts?.wishlist ?? 0} Wunschliste)${
+          added > 0 ? ` · ${added} fehlende Spalte(n) automatisch ergänzt` : ''
+        }.`
+      );
+      onNotify?.('Backup importiert & geprüft');
+      onDataChanged?.();
+    } catch (err) {
+      setError(err.message || 'Backup-Import fehlgeschlagen.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const handleSendDiscord = async () => {
     setBusy('discord');
     setError('');
     setStatusMsg('');
     try {
-      const res = await api.sendDiscordBackup();
+      const res = await api.sendDiscordBackup(window.location.origin);
       setBackups(res.backups || []);
       setStatusMsg(`Backup an Discord gesendet (${res.backup.filename}).`);
       onNotify?.('Backup an Discord gesendet');
@@ -315,6 +350,22 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".db"
+                style={{ display: 'none' }}
+                onChange={handleUploadBackup}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm btn-icon"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={Boolean(busy)}
+                title="Backup (.db) hochladen, Schema prüfen & importieren"
+              >
+                {busy === 'upload' ? <Loader2 size={13} className="spin" /> : <Upload size={13} />}
+              </button>
               <a href="/api/system/export/csv" download className="btn btn-secondary btn-sm" title="CSV exportieren">
                 <Download size={13} /> CSV
               </a>
@@ -333,7 +384,7 @@ export function SystemModal({ versionInfo, onClose, onDataChanged, onNotify }) {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm btn-icon"
                 onClick={handleCreateBackup}
                 disabled={Boolean(busy)}
                 title="Backup erstellen"

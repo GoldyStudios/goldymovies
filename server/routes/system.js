@@ -3,11 +3,13 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { config } from '../config.js';
 import {
+  BACKUPS_DIR,
   createBackup,
   db,
+  ensureSchemaIntegrity,
   getBackupFilePath,
   getDataCounts,
   getEffectiveConfig,
@@ -287,20 +289,70 @@ router.post('/migrate', (_req, res, next) => {
   }
 });
 
+// POST /api/system/backups/upload  -> .db-Backup hochladen, validieren, Schema prüfen & migrieren
+router.post(
+  '/backups/upload',
+  express.raw({ type: 'application/octet-stream', limit: '50mb' }),
+  (req, res) => {
+    try {
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length < 100) {
+        return res.status(400).json({ error: 'Ungültige oder leere Backup-Datei.' });
+      }
+      // SQLite-3 Magic Header prüfen ("SQLite format 3\0")
+      const header = buf.subarray(0, 16).toString('utf8');
+      if (header !== 'SQLite format 3\0') {
+        return res.status(400).json({ error: 'Die Datei ist keine gültige SQLite-Datenbank (.db).' });
+      }
+
+      fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const uploadedName = `bluray-backup-${stamp}-upload.db`;
+      const uploadedPath = path.join(BACKUPS_DIR, uploadedName);
+      fs.writeFileSync(uploadedPath, buf);
+
+      // Vorherigen Stand immer automatisch sichern
+      const safetyBackup = createBackup('pre-upload-restore');
+
+      // Daten über gemeinsame Spalten sauber übernehmen & fehlende Tabellen/Spalten ergänzen
+      restoreFromBackupFile(uploadedPath);
+      const migrationResult = runMigrations();
+      const addedColumns = ensureSchemaIntegrity();
+
+      res.json({
+        ok: true,
+        uploadedName,
+        safetyBackup,
+        migrationResult,
+        addedColumns,
+        counts: getDataCounts(),
+        backups: listBackups(),
+        migrations: getMigrationStatus(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'Backup-Import fehlgeschlagen.' });
+    }
+  }
+);
+
 // POST /api/system/backup/discord  -> sendet aktuelles DB-Backup an den Discord-Webhook
-router.post('/backup/discord', async (_req, res) => {
+router.post('/backup/discord', async (req, res) => {
   try {
     const effective = getEffectiveConfig();
     if (!effective.discordWebhookUrl) {
       return res.status(400).json({ error: 'Kein Discord-Webhook in den Einstellungen hinterlegt.' });
     }
     const backup = createBackup('discord');
-    const movieCount = db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0;
+    const counts = getDataCounts();
+    const panelUrl =
+      effective.panelUrl ||
+      (typeof req.body?.panelUrl === 'string' ? req.body.panelUrl.trim().replace(/\/+$/, '') : '');
     const result = await sendBackupToDiscord(getBackupFilePath(backup.filename), {
       webhookUrl: effective.discordWebhookUrl,
-      reason: 'Manuelles Backup',
+      reason: `Manuelles Backup (Sammlung: ${counts.collection}, Wunschliste: ${counts.wishlist})`,
       version: readLocalVersion(),
-      movieCount,
+      movieCount: counts.moviesTotal,
+      panelUrl,
     });
     res.json({ ok: true, backup, discord: result, backups: listBackups() });
   } catch (err) {
@@ -335,6 +387,7 @@ router.post('/update', async (_req, res) => {
           reason: `Vor Update (Sammlung: ${countsBefore.collection}, Wunschliste: ${countsBefore.wishlist})`,
           version: readLocalVersion(),
           movieCount: countsBefore.moviesTotal,
+          panelUrl: effective.panelUrl,
         });
       }
     } catch (discordErr) {

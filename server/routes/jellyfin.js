@@ -25,6 +25,7 @@ router.get('/search', async (req, res) => {
   const sizeFilter = String(req.query.sizeFilter || 'all');
   const quality = String(req.query.quality || 'all');
   const sort = String(req.query.sort || 'recent');
+  const ownedOnly = req.query.ownedOnly === '1';
   const limit = Math.min(Number(req.query.limit) || 60, 500);
   const refresh = req.query.refresh === '1';
 
@@ -41,6 +42,7 @@ router.get('/search', async (req, res) => {
       sizeFilter,
       quality,
       sort,
+      ownedOnly,
       refresh,
     });
     res.json(data);

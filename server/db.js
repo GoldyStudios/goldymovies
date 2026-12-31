@@ -272,6 +272,7 @@ export function getEffectiveConfig() {
   const dbJfUrl = getSetting('jellyfin_url', '');
   const dbJfKey = getSetting('jellyfin_api_key', '');
   const dbDiscord = getSetting('discord_webhook_url', '');
+  const dbPanelUrl = getSetting('panel_url', '');
 
   return {
     tmdbApiKey: (dbTmdb || config.tmdbApiKey || '').trim(),
@@ -279,6 +280,7 @@ export function getEffectiveConfig() {
     jellyfinUrl: (dbJfUrl || config.jellyfinUrl || '').trim().replace(/\/+$/, ''),
     jellyfinApiKey: (dbJfKey || config.jellyfinApiKey || '').trim(),
     discordWebhookUrl: (dbDiscord || config.discordWebhookUrl || '').trim(),
+    panelUrl: (dbPanelUrl || config.panelUrl || '').trim().replace(/\/+$/, ''),
   };
 }
 
@@ -465,6 +467,88 @@ const MIGRATIONS = [
   },
 ];
 
+// Prüft alle Tabellen & Spalten und ergänzt fehlende Spalten automatisch (non-destruktiv).
+// Wichtig für Restores aus älteren/anderen Versionen!
+const EXPECTED_COLUMNS = {
+  movies: [
+    ['original_title', 'TEXT'],
+    ['year', 'INTEGER'],
+    ['imdb_id', 'TEXT'],
+    ['imdb_rating', 'REAL'],
+    ['imdb_votes', 'TEXT'],
+    ['runtime_minutes', 'INTEGER'],
+    ['genre', 'TEXT'],
+    ['director', 'TEXT'],
+    ['actors', 'TEXT'],
+    ['plot', 'TEXT'],
+    ['poster_url', 'TEXT'],
+    ['list_type', "TEXT NOT NULL DEFAULT 'collection'"],
+    ['format', "TEXT NOT NULL DEFAULT '4K UHD'"],
+    ['edition', 'TEXT'],
+    ['audio_format', 'TEXT'],
+    ['shelf_location', 'TEXT'],
+    ['priority', "TEXT DEFAULT 'medium'"],
+    ['target_price', 'REAL'],
+    ['watched', 'INTEGER NOT NULL DEFAULT 0'],
+    ['personal_rating', 'REAL'],
+    ['notes', 'TEXT'],
+    ['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"],
+    ['updated_at', "TEXT NOT NULL DEFAULT (datetime('now'))"],
+  ],
+  boxset_items: [
+    ['year', 'INTEGER'],
+    ['imdb_id', 'TEXT'],
+    ['poster_url', 'TEXT'],
+    ['sort_order', 'INTEGER NOT NULL DEFAULT 0'],
+    ['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"],
+  ],
+  jellyfin_watch_once: [
+    ['year', 'INTEGER'],
+    ['size_bytes', 'INTEGER NOT NULL DEFAULT 0'],
+    ['quality', 'TEXT'],
+    ['hdr', 'TEXT'],
+    ['file_path', 'TEXT'],
+    ['poster_url', 'TEXT'],
+    ['web_url', 'TEXT'],
+    ['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"],
+  ],
+  jellyfin_shrink: [
+    ['year', 'INTEGER'],
+    ['size_bytes', 'INTEGER NOT NULL DEFAULT 0'],
+    ['quality', 'TEXT'],
+    ['hdr', 'TEXT'],
+    ['file_path', 'TEXT'],
+    ['poster_url', 'TEXT'],
+    ['web_url', 'TEXT'],
+    ['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"],
+  ],
+};
+
+export function ensureSchemaIntegrity() {
+  const addedColumns = [];
+  for (const [table, columns] of Object.entries(EXPECTED_COLUMNS)) {
+    const exists = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name = ?")
+      .get(table);
+    if (!exists) continue;
+
+    const existingCols = new Set(
+      db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((c) => c.name)
+    );
+
+    for (const [colName, colDef] of columns) {
+      if (!existingCols.has(colName)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${colName} ${colDef};`);
+        addedColumns.push(`${table}.${colName}`);
+      }
+    }
+  }
+  return addedColumns;
+}
+
 export function runMigrations() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -502,12 +586,16 @@ export function runMigrations() {
     }
   }
 
+  // Immer sicherstellen, dass keine erwartete Spalte fehlt (z. B. nach Restore aus älterer Version)
+  const addedColumns = ensureSchemaIntegrity();
+
   const allApplied = db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC').all();
   return {
     currentSchemaVersion: allApplied.length ? allApplied[allApplied.length - 1].version : 0,
     latestSchemaVersion: MIGRATIONS[MIGRATIONS.length - 1].version,
     applied: allApplied,
     newlyApplied,
+    addedColumns,
     backupCreated,
   };
 }

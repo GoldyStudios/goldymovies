@@ -87,12 +87,13 @@ export const api = {
 
   getJellyfinStatus: () => request('/api/jellyfin/status'),
 
-  searchJellyfin: ({ q = '', sizeFilter = 'all', quality = 'all', sort = 'recent', limit = 60, refresh = false } = {}) => {
+  searchJellyfin: ({ q = '', sizeFilter = 'all', quality = 'all', sort = 'recent', ownedOnly = false, limit = 60, refresh = false } = {}) => {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (sizeFilter && sizeFilter !== 'all') params.set('sizeFilter', sizeFilter);
     if (quality && quality !== 'all') params.set('quality', quality);
     if (sort) params.set('sort', sort);
+    if (ownedOnly) params.set('ownedOnly', '1');
     if (limit) params.set('limit', String(limit));
     if (refresh) params.set('refresh', '1');
     return request(`/api/jellyfin/search?${params.toString()}`);
@@ -144,6 +145,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  testDiscordWebhook: (payload = {}) =>
+    request('/api/settings/discord/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getSystemVersion: (refresh = false) =>
     request(`/api/system/version${refresh ? '?refresh=1' : ''}`),
 
@@ -153,6 +160,20 @@ export const api = {
     request('/api/system/backups', {
       method: 'POST',
     }),
+
+  uploadBackup: async (file) => {
+    const buf = await file.arrayBuffer();
+    const res = await fetch('/api/system/backups/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: buf,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(data?.error || `Fehler (${res.status})`);
+    }
+    return data;
+  },
 
   restoreBackup: (filename) =>
     request(`/api/system/backups/${encodeURIComponent(filename)}/restore`, {
@@ -169,8 +190,9 @@ export const api = {
       method: 'POST',
     }),
 
-  sendDiscordBackup: () =>
+  sendDiscordBackup: (panelUrl = '') =>
     request('/api/system/backup/discord', {
       method: 'POST',
+      body: JSON.stringify({ panelUrl }),
     }),
 };

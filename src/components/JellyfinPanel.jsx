@@ -21,6 +21,7 @@ import {
   Clock3,
   Trash2,
   Minimize2,
+  Disc3,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -53,6 +54,7 @@ export function JellyfinPanel({
   const [query, setQuery] = useState(initialQuery);
   const [sizeFilter, setSizeFilter] = useState('all');
   const [qualityFilter, setQualityFilter] = useState('all');
+  const [ownedOnly, setOwnedOnly] = useState(false);
   const [sort, setSort] = useState('size_desc');
   const [results, setResults] = useState([]);
   const [summary, setSummary] = useState({
@@ -112,7 +114,7 @@ export function JellyfinPanel({
   );
 
   const runMovieSearch = useCallback(
-    async ({ term = query, size = sizeFilter, quality = qualityFilter, order = sort, refresh = false } = {}) => {
+    async ({ term = query, size = sizeFilter, quality = qualityFilter, owned = ownedOnly, order = sort, refresh = false } = {}) => {
       if (!isConnected) return;
       setLoading(true);
       setError('');
@@ -121,6 +123,7 @@ export function JellyfinPanel({
           q: term.trim(),
           sizeFilter: size,
           quality,
+          ownedOnly: owned,
           sort: order,
           limit: 100,
           refresh,
@@ -141,7 +144,7 @@ export function JellyfinPanel({
         setLoading(false);
       }
     },
-    [isConnected, query, sizeFilter, qualityFilter, sort]
+    [isConnected, query, sizeFilter, qualityFilter, ownedOnly, sort]
   );
 
   const runSeriesSearch = useCallback(
@@ -350,7 +353,8 @@ export function JellyfinPanel({
     }
   };
 
-  const isMoviesFiltered = Boolean(query.trim()) || sizeFilter !== 'all' || qualityFilter !== 'all';
+  const isMoviesFiltered =
+    Boolean(query.trim()) || sizeFilter !== 'all' || qualityFilter !== 'all' || ownedOnly;
   const isSeriesFiltered = Boolean(seriesQuery.trim());
 
   return (
@@ -538,6 +542,24 @@ export function JellyfinPanel({
                 ))}
               </div>
 
+              <button
+                type="button"
+                className={`pill ${ownedOnly ? 'active' : ''}`}
+                style={
+                  ownedOnly
+                    ? { background: 'var(--gold-soft)', color: 'var(--gold)', border: '1px solid rgba(234,179,8,0.35)' }
+                    : { border: '1px solid var(--border)', background: 'var(--bg)' }
+                }
+                onClick={() => {
+                  const next = !ownedOnly;
+                  setOwnedOnly(next);
+                  runMovieSearch({ owned: next });
+                }}
+                title="Nur Jellyfin-Filme zeigen, die du bereits auf 4K UHD Disc hast"
+              >
+                <Disc3 size={12} /> Auf Disc
+              </button>
+
               <select
                 className="select sort-select"
                 value={qualityFilter}
@@ -625,7 +647,8 @@ export function JellyfinPanel({
                       setQuery('');
                       setSizeFilter('all');
                       setQualityFilter('all');
-                      runMovieSearch({ term: '', size: 'all', quality: 'all' });
+                      setOwnedOnly(false);
+                      runMovieSearch({ term: '', size: 'all', quality: 'all', owned: false });
                     }}
                   >
                     Filter zurücksetzen

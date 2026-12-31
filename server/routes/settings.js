@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getEffectiveConfig, setSetting } from '../db.js';
 import { getJellyfinStatus } from '../services/jellyfinService.js';
+import { sendDiscordTestMessage } from '../services/discordService.js';
 
 const router = Router();
 
@@ -21,6 +22,7 @@ function buildResponse(effective, extra = {}) {
     omdbApiKeyMasked: maskSecret(effective.omdbApiKey),
     hasDiscordWebhook: Boolean(effective.discordWebhookUrl),
     discordWebhookMasked: maskSecret(effective.discordWebhookUrl),
+    panelUrl: effective.panelUrl,
     jellyfinReadOnly: true,
     ...extra,
   };
@@ -37,6 +39,10 @@ router.put('/', async (req, res) => {
 
   if (typeof body.jellyfinUrl === 'string') {
     setSetting('jellyfin_url', body.jellyfinUrl.trim().replace(/\/+$/, ''));
+  }
+
+  if (typeof body.panelUrl === 'string') {
+    setSetting('panel_url', body.panelUrl.trim().replace(/\/+$/, ''));
   }
 
   if (typeof body.jellyfinApiKey === 'string' && body.jellyfinApiKey.trim()) {
@@ -66,6 +72,30 @@ router.put('/', async (req, res) => {
   const effective = getEffectiveConfig();
   const jellyfinStatus = await getJellyfinStatus(effective);
   res.json(buildResponse(effective, { jellyfinStatus }));
+});
+
+// POST /api/settings/discord/test
+router.post('/discord/test', async (req, res) => {
+  try {
+    const effective = getEffectiveConfig();
+    const webhookUrl =
+      typeof req.body?.discordWebhookUrl === 'string' && req.body.discordWebhookUrl.trim()
+        ? req.body.discordWebhookUrl.trim()
+        : effective.discordWebhookUrl;
+    const panelUrl =
+      typeof req.body?.panelUrl === 'string' && req.body.panelUrl.trim()
+        ? req.body.panelUrl.trim().replace(/\/+$/, '')
+        : effective.panelUrl;
+
+    if (!webhookUrl) {
+      return res.status(400).json({ error: 'Bitte zuerst eine Discord-Webhook-URL eingeben.' });
+    }
+
+    await sendDiscordTestMessage({ webhookUrl, panelUrl });
+    res.json({ ok: true, message: 'Testnachricht erfolgreich an Discord gesendet.' });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Discord-Test fehlgeschlagen.' });
+  }
 });
 
 export default router;

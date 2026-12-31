@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export async function sendBackupToDiscord(filePath, { webhookUrl, reason = 'backup', version = '', movieCount = null } = {}) {
+export async function sendBackupToDiscord(
+  filePath,
+  { webhookUrl, reason = 'backup', version = '', movieCount = null, panelUrl = '' } = {}
+) {
   const url = String(webhookUrl || '').trim();
   if (!url) {
     return { sent: false, skipped: true, message: 'Kein Discord-Webhook konfiguriert.' };
@@ -19,6 +22,7 @@ export async function sendBackupToDiscord(filePath, { webhookUrl, reason = 'back
     version ? `Version: \`v${version}\`` : null,
     movieCount !== null ? `Filme/Boxen: **${movieCount}**` : null,
     `Datei: \`${filename}\` (${sizeKb} KB)`,
+    panelUrl ? `Panel: ${panelUrl}` : null,
   ].filter(Boolean);
 
   const form = new FormData();
@@ -38,6 +42,37 @@ export async function sendBackupToDiscord(filePath, { webhookUrl, reason = 'back
       throw new Error(`Discord HTTP ${res.status}${text ? `: ${text.slice(0, 120)}` : ''}`);
     }
     return { sent: true, filename, sizeKb };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function sendDiscordTestMessage({ webhookUrl, panelUrl = '' } = {}) {
+  const url = String(webhookUrl || '').trim();
+  if (!url) {
+    throw new Error('Kein Discord-Webhook konfiguriert.');
+  }
+
+  const lines = [
+    '✅ **Discord Webhook erfolgreich verbunden**',
+    'Backups werden vor jedem Update automatisch hier gesendet.',
+    panelUrl ? `Panel: ${panelUrl}` : null,
+  ].filter(Boolean);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: lines.join('\n') }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Discord HTTP ${res.status}${text ? `: ${text.slice(0, 120)}` : ''}`);
+    }
+    return { sent: true };
   } finally {
     clearTimeout(timer);
   }

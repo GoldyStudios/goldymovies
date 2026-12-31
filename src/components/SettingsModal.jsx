@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Send } from 'lucide-react';
 import { api } from '../api.js';
 
 export function SettingsModal({ onClose, onSaved }) {
@@ -8,17 +8,37 @@ export function SettingsModal({ onClose, onSaved }) {
   const [tmdbApiKey, setTmdbApiKey] = useState('');
   const [omdbApiKey, setOmdbApiKey] = useState('');
   const [discordWebhookUrl, setDiscordWebhookUrl] = useState('');
+  const [panelUrl, setPanelUrl] = useState('');
   const [meta, setMeta] = useState(null);
   const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [testingDiscord, setTestingDiscord] = useState(false);
+  const [discordMsg, setDiscordMsg] = useState(null);
 
   useEffect(() => {
     api.getSettings().then((data) => {
       setMeta(data);
       setJellyfinUrl(data.jellyfinUrl || '');
+      setPanelUrl(data.panelUrl || '');
     });
     api.getJellyfinStatus().then(setStatus).catch(() => {});
   }, []);
+
+  const handleTestDiscord = async () => {
+    setTestingDiscord(true);
+    setDiscordMsg(null);
+    try {
+      await api.testDiscordWebhook({
+        discordWebhookUrl,
+        panelUrl: panelUrl || window.location.origin,
+      });
+      setDiscordMsg({ ok: true, text: 'Testnachricht an Discord gesendet!' });
+    } catch (err) {
+      setDiscordMsg({ ok: false, text: err.message || 'Discord-Test fehlgeschlagen.' });
+    } finally {
+      setTestingDiscord(false);
+    }
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -30,6 +50,7 @@ export function SettingsModal({ onClose, onSaved }) {
         tmdbApiKey,
         omdbApiKey,
         discordWebhookUrl,
+        panelUrl,
       });
       setMeta(res);
       setStatus(res.jellyfinStatus);
@@ -152,7 +173,18 @@ export function SettingsModal({ onClose, onSaved }) {
           </div>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <strong style={{ fontSize: 14 }}>Discord Backup-Webhook (optional)</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>Discord Backup-Webhook (optional)</strong>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleTestDiscord}
+                disabled={testingDiscord || (!discordWebhookUrl.trim() && !meta?.hasDiscordWebhook)}
+              >
+                {testingDiscord ? <Loader2 size={12} className="spin" /> : <Send size={12} />}
+                Test
+              </button>
+            </div>
             <div className="field">
               <label className="label">
                 Webhook-URL{' '}
@@ -170,8 +202,28 @@ export function SettingsModal({ onClose, onSaved }) {
                 placeholder={meta?.hasDiscordWebhook ? 'Leer lassen zum Beibehalten' : 'https://discord.com/api/webhooks/...'}
               />
             </div>
+            <div className="field">
+              <label className="label">Panel-URL (wird in Discord verlinkt)</label>
+              <input
+                className="input"
+                value={panelUrl}
+                onChange={(e) => setPanelUrl(e.target.value)}
+                placeholder={window.location.origin}
+              />
+            </div>
+            {discordMsg ? (
+              <div
+                className="hint-box"
+                style={{
+                  borderColor: discordMsg.ok ? 'rgba(52,211,153,0.4)' : 'rgba(251,113,133,0.4)',
+                  color: discordMsg.ok ? 'var(--green)' : 'var(--rose)',
+                }}
+              >
+                {discordMsg.text}
+              </div>
+            ) : null}
             <div className="hint-box">
-              Sendet vor jedem Update automatisch eine Kopie von <code>goldymovies.db</code> als Datei-Anhang an diesen Discord-Channel.
+              Sendet vor jedem Update automatisch eine Kopie von <code>goldymovies.db</code> + Link zum Panel an Discord.
             </div>
           </div>
 

@@ -61,4 +61,8 @@ Immer wenn du ein Update aus deinem Git-Repository holen willst:
 
 *(Führt `git pull --ff-only`, `npm ci`, `npm run build` und `systemctl restart bluray-dashboard` aus. Deine `.env` bleibt unberührt, und `data/goldymovies.db` wird beim Neustart sauber per WAL-Checkpoint gesichert.)*
 
-> **Hinweis zu `data/goldymovies.db`:** Wenn du die Datenbank im Git-Repo mitführst und gleichzeitig im LXC neue Filme hinzufügst, kann `git pull` bei lokalen Änderungen an `data/goldymovies.db` einen Konflikt melden. In dem Fall einfach vorher sichern (`cp data/goldymovies.db data/goldymovies.db.bak`) oder im LXC `git update-index --skip-worktree data/goldymovies.db` setzen.
+> **Code & Datenbank sauber getrennt (`v1.0.10+`):** `data/*.db`, `data/*.db-wal`, `data/*.db-shm` und `data/backups/` stehen in `.gitignore`. Git liefert ausschließlich Code aus — deine Produktiv-DB wird bei `git pull` **nie** überschrieben. Einmalig auf einem älteren Checkout ausführen:
+> ```bash
+> git rm --cached --ignore-unmatch data/goldymovies.db data/goldymovies.db-wal data/goldymovies.db-shm
+> ```
+> Bei jedem Start, Update und Backup-Upload prüft `ensureSchemaIntegrity()` + `runMigrations()` automatisch alle Tabellen und fehlenden Spalten und ergänzt sie non-destruktiv.
