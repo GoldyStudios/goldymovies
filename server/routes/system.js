@@ -9,11 +9,14 @@ import {
   createBackup,
   db,
   getBackupFilePath,
+  getDataCounts,
   getEffectiveConfig,
   getMigrationStatus,
   listBackups,
   restoreBackup,
+  restoreFromBackupFile,
   runMigrations,
+  verifyCountsNotReduced,
 } from '../db.js';
 import { sendBackupToDiscord } from '../services/discordService.js';
 
@@ -190,7 +193,6 @@ router.get('/export/csv', (_req, res) => {
     'Tonformat',
     'Regal',
     'Prioritaet',
-    'Zielpreis',
     'Notizen',
   ];
 
@@ -212,7 +214,6 @@ router.get('/export/csv', (_req, res) => {
         m.audio_format,
         m.shelf_location,
         m.list_type === 'wishlist' ? m.priority : '',
-        m.target_price,
         m.notes,
       ]
         .map(csvCell)
@@ -317,35 +318,30 @@ router.post('/update', async (_req, res) => {
   }
 
   let safetyBackup = null;
-  let tempDbCopy = null;
 
   try {
-    // 1. Sicherheitsbackup in data/backups/ (nicht von Git verfolgt!)
+    // 1. Aktuelle Bestandszahlen merken + WAL vollständig schreiben + Backup in data/backups/
+    const countsBefore = getDataCounts();
     safetyBackup = createBackup('pre-update');
+    const safetyBackupPath = getBackupFilePath(safetyBackup.filename);
 
     // 1b. Optionales Backup an Discord-Webhook senden (darf das Update niemals blockieren)
     let discordBackup = null;
     try {
       const effective = getEffectiveConfig();
       if (effective.discordWebhookUrl) {
-        const movieCount = db.prepare('SELECT COUNT(*) as c FROM movies').get()?.c || 0;
-        discordBackup = await sendBackupToDiscord(getBackupFilePath(safetyBackup.filename), {
+        discordBackup = await sendBackupToDiscord(safetyBackupPath, {
           webhookUrl: effective.discordWebhookUrl,
-          reason: 'Vor Update',
+          reason: `Vor Update (Sammlung: ${countsBefore.collection}, Wunschliste: ${countsBefore.wishlist})`,
           version: readLocalVersion(),
-          movieCount,
+          movieCount: countsBefore.moviesTotal,
         });
       }
     } catch (discordErr) {
       discordBackup = { sent: false, error: discordErr.message };
     }
 
-    // 2. Aktive DB zusätzlich sichern, damit git pull niemals lokale Daten überschreibt
-    tempDbCopy = path.join(rootDir, 'data', `.update-preserve-${Date.now()}.db`);
-    fs.copyFileSync(config.dbPath, tempDbCopy);
-
-    // 3. Lokale Änderungen (z. B. getrackte data/goldymovies.db-shm / -wal) sauber stashen,
-    //    damit git pull --ff-only niemals daran scheitert
+    // 2. Lokale Änderungen (z. B. getrackte data/goldymovies.db-shm / -wal) sauber stashen
     try {
       await execFileAsync('git', ['stash', 'push', '-m', `pre-update-${Date.now()}`], {
         cwd: rootDir,
@@ -355,27 +351,34 @@ router.post('/update', async (_req, res) => {
       // Falls nichts zu stashen ist, einfach weitermachen
     }
 
-    // 4. Git Pull
+    // 3. Git Pull
     const pull = await execFileAsync('git', ['pull', '--ff-only'], {
       cwd: rootDir,
       timeout: 30000,
     });
 
-    // 5. Lokale DB garantieren (falls Git sie berührt haben sollte)
-    if (fs.existsSync(tempDbCopy)) {
-      fs.copyFileSync(tempDbCopy, config.dbPath);
-      fs.unlinkSync(tempDbCopy);
-      tempDbCopy = null;
+    // 4. Alle Tabellen (Sammlung, Wunschliste, Boxsets, Einstellungen, Einmalig, Verkleinern)
+    //    sicher über SQLite ATTACH aus dem Backup zurückspielen (kein blindes cp über offene WAL-DB!)
+    if (safetyBackupPath && fs.existsSync(safetyBackupPath)) {
+      restoreFromBackupFile(safetyBackupPath);
+    }
+
+    // 5. Non-destruktive Migrationen ausführen & Bestandszahlen strikt gegenprüfen
+    const migrationResult = runMigrations();
+    const countsAfter = getDataCounts();
+    const verification = verifyCountsNotReduced(countsBefore, countsAfter);
+    if (!verification.ok) {
+      // Sicherheits-Rollback aus dem Backup, falls jemals auch nur 1 Eintrag fehlen sollte
+      restoreFromBackupFile(safetyBackupPath);
+      throw new Error(
+        `Daten-Schutz ausgelöst (${verification.lost.join(', ')}). Backup wurde automatisch wiederhergestellt.`
+      );
     }
 
     // 6. Alle Abhängigkeiten inkl. devDependencies (vite!) installieren & Frontend bauen
-    //    --include=dev ist wichtig, da systemd mit NODE_ENV=production läuft und npm ci sonst vite überspringt!
     const buildEnv = { ...process.env, NODE_ENV: 'development' };
     await execFileAsync('npm', ['ci', '--include=dev'], { cwd: rootDir, env: buildEnv, timeout: 120000 });
     await execFileAsync('npm', ['run', 'build'], { cwd: rootDir, env: buildEnv, timeout: 120000 });
-
-    // 7. Non-destruktive Migrationen auf den erhaltenen Daten ausführen
-    const migrationResult = runMigrations();
 
     // Version-Cache zurücksetzen
     versionCache = { checkedAt: 0, latestVersion: null };
@@ -383,11 +386,13 @@ router.post('/update', async (_req, res) => {
     res.json({
       ok: true,
       restarting: true,
-      message: 'Update installiert & Datenbank migriert – Server startet automatisch neu…',
+      message: `Update installiert – ${countsAfter.collection} Sammlung & ${countsAfter.wishlist} Wunschliste vollständig erhalten. Server startet neu…`,
       pullOutput: pull.stdout.trim(),
       safetyBackup,
       discordBackup,
       migrationResult,
+      countsBefore,
+      countsAfter,
       migrations: getMigrationStatus(),
       currentVersion: readLocalVersion(),
     });
@@ -403,14 +408,6 @@ router.post('/update', async (_req, res) => {
       process.exit(0);
     }, 600).unref();
   } catch (err) {
-    if (tempDbCopy && fs.existsSync(tempDbCopy)) {
-      try {
-        fs.copyFileSync(tempDbCopy, config.dbPath);
-        fs.unlinkSync(tempDbCopy);
-      } catch {
-        // ignore
-      }
-    }
     res.status(500).json({
       error: err.message || 'Update fehlgeschlagen. Deine Datenbank wurde über das Sicherheitsbackup geschützt.',
       safetyBackup,

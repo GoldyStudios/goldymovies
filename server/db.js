@@ -550,16 +550,29 @@ export function getShrinkIds() {
   }
 }
 
-export function restoreBackup(filename) {
-  const srcPath = getBackupFilePath(filename);
-  if (!srcPath) {
+export function getDataCounts() {
+  const safeCount = (sql) => {
+    try {
+      return Number(db.prepare(sql).get()?.c) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    collection: safeCount("SELECT COUNT(*) as c FROM movies WHERE list_type = 'collection'"),
+    wishlist: safeCount("SELECT COUNT(*) as c FROM movies WHERE list_type = 'wishlist'"),
+    moviesTotal: safeCount('SELECT COUNT(*) as c FROM movies'),
+    boxsetItems: safeCount('SELECT COUNT(*) as c FROM boxset_items'),
+    watchOnce: safeCount('SELECT COUNT(*) as c FROM jellyfin_watch_once'),
+    shrink: safeCount('SELECT COUNT(*) as c FROM jellyfin_shrink'),
+  };
+}
+
+export function restoreFromBackupFile(srcPath) {
+  if (!srcPath || !fs.existsSync(srcPath)) {
     throw new Error('Backup-Datei nicht gefunden.');
   }
 
-  // Immer erst den aktuellen Stand sichern, bevor wiederhergestellt wird
-  const safetyBackup = createBackup('pre-restore');
-
-  // Sauber alle Tabellen über ATTACH ersetzen, damit offene DB-Verbindungen weiterlaufen
   db.exec('PRAGMA foreign_keys = OFF;');
   db.exec(`ATTACH DATABASE '${srcPath.replace(/'/g, "''")}' AS bak;`);
   try {
@@ -595,9 +608,29 @@ export function restoreBackup(filename) {
     db.exec('PRAGMA foreign_keys = ON;');
     db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
   }
+}
 
+export function restoreBackup(filename) {
+  const srcPath = getBackupFilePath(filename);
+  if (!srcPath) {
+    throw new Error('Backup-Datei nicht gefunden.');
+  }
+
+  // Immer erst den aktuellen Stand sichern, bevor wiederhergestellt wird
+  const safetyBackup = createBackup('pre-restore');
+  restoreFromBackupFile(srcPath);
   const migrationResult = runMigrations();
-  return { safetyBackup, migrationResult };
+  return { safetyBackup, migrationResult, counts: getDataCounts() };
+}
+
+export function verifyCountsNotReduced(before, after) {
+  const lost = [];
+  for (const key of ['collection', 'wishlist', 'moviesTotal', 'boxsetItems', 'watchOnce', 'shrink']) {
+    if ((after?.[key] || 0) < (before?.[key] || 0)) {
+      lost.push(`${key}: ${before[key]} → ${after[key]}`);
+    }
+  }
+  return { ok: lost.length === 0, lost };
 }
 
 // Beim Serverstart sofort non-destruktiv migrieren

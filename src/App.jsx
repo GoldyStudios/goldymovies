@@ -12,7 +12,6 @@ import {
   Check,
   Sparkles,
   Layers,
-  Wallet,
   Download,
   ArrowUpCircle,
   ExternalLink,
@@ -31,8 +30,58 @@ const FORMAT_FILTERS = [
   { key: 'Boxset', label: 'Boxsets', Icon: Layers },
 ];
 
+const SERVER_SUBTABS = {
+  filme: 'movies',
+  serien: 'series',
+  duplikate: 'duplicates',
+  einmalig: 'watch-once',
+  verkleinern: 'shrink',
+};
+
+const SERVER_MODE_TO_SLUG = {
+  movies: 'filme',
+  series: 'serien',
+  duplicates: 'duplikate',
+  'watch-once': 'einmalig',
+  shrink: 'verkleinern',
+};
+
+function parseRoute(pathname) {
+  const parts = String(pathname || '/')
+    .toLowerCase()
+    .split('/')
+    .filter(Boolean);
+
+  const head = parts[0] || '';
+  if (head === 'wunschliste') {
+    const movieId = parts[1] === 'film' && /^\d+$/.test(parts[2] || '') ? Number(parts[2]) : null;
+    return { tab: 'wishlist', serverMode: 'movies', movieId };
+  }
+  if (head === 'server' || head === 'jellyfin') {
+    const serverMode = SERVER_SUBTABS[parts[1]] || 'movies';
+    return { tab: 'jellyfin', serverMode, movieId: null };
+  }
+  // Standard: /sammlung
+  const movieId = parts[1] === 'film' && /^\d+$/.test(parts[2] || '') ? Number(parts[2]) : null;
+  return { tab: 'collection', serverMode: 'movies', movieId };
+}
+
+function buildRoutePath(tab, serverMode = 'movies', movieId = null) {
+  if (tab === 'wishlist') {
+    return movieId ? `/wunschliste/film/${movieId}` : '/wunschliste';
+  }
+  if (tab === 'jellyfin') {
+    const slug = SERVER_MODE_TO_SLUG[serverMode] || 'filme';
+    return `/server/${slug}`;
+  }
+  return movieId ? `/sammlung/film/${movieId}` : '/sammlung';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('collection');
+  const initialRoute = parseRoute(window.location.pathname);
+  const [activeTab, setActiveTab] = useState(initialRoute.tab);
+  const [serverMode, setServerMode] = useState(initialRoute.serverMode);
+  const [pendingMovieId, setPendingMovieId] = useState(initialRoute.movieId);
   const [movies, setMovies] = useState([]);
   const [stats, setStats] = useState({
     collectionCount: 0,
@@ -65,16 +114,26 @@ export default function App() {
   }, []);
 
   const loadStatsAndStatus = useCallback(async () => {
-    try {
-      const [statsRes, jfRes] = await Promise.all([
-        api.getStats(),
-        api.getJellyfinStatus().catch(() => null),
-      ]);
-      setStats(statsRes);
-      if (jfRes) setJellyfinStatus(jfRes);
-    } catch {
-      // ignore transient errors
-    }
+    // Getrennt laden, damit ein langsames/nicht erreichbares Jellyfin niemals die Zähler blockiert
+    api
+      .getStats()
+      .then((statsRes) => {
+        if (statsRes && typeof statsRes.collectionCount === 'number') {
+          setStats(statsRes);
+        }
+      })
+      .catch(() => {
+        setTimeout(() => {
+          api.getStats().then(setStats).catch(() => {});
+        }, 1200);
+      });
+
+    api
+      .getJellyfinStatus()
+      .then((jfRes) => {
+        if (jfRes) setJellyfinStatus(jfRes);
+      })
+      .catch(() => {});
   }, []);
 
   const loadMovies = useCallback(async () => {
@@ -95,6 +154,44 @@ export default function App() {
     }
   }, [activeTab, search, formatFilter, sort, notify]);
 
+  const navigate = useCallback((nextTab, nextServerMode = 'movies', nextMovieId = null, replace = false) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'jellyfin') setServerMode(nextServerMode);
+    const nextPath = buildRoutePath(nextTab, nextServerMode, nextMovieId);
+    if (window.location.pathname !== nextPath) {
+      window.history[replace ? 'replaceState' : 'pushState']({}, '', nextPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Beim ersten Aufruf von "/" oder unbekanntem Pfad sauber auf die kanonische Route setzen
+    const canonical = buildRoutePath(initialRoute.tab, initialRoute.serverMode, initialRoute.movieId);
+    if (window.location.pathname !== canonical) {
+      window.history.replaceState({}, '', canonical);
+    }
+
+    const onPopState = () => {
+      const route = parseRoute(window.location.pathname);
+      setActiveTab(route.tab);
+      setServerMode(route.serverMode);
+      setPendingMovieId(route.movieId);
+      if (!route.movieId) setSelectedMovie(null);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!pendingMovieId || movies.length === 0) return;
+    const match = movies.find((m) => m.id === pendingMovieId);
+    if (match) {
+      setSelectedMovie(match);
+      setPendingMovieId(null);
+    }
+  }, [pendingMovieId, movies]);
+
   useEffect(() => {
     loadStatsAndStatus();
     api.getSystemVersion().then(setVersionInfo).catch(() => {});
@@ -113,6 +210,7 @@ export default function App() {
           setShowSystem(false);
         } else if (selectedMovie) {
           setSelectedMovie(null);
+          navigate(activeTab, serverMode, null);
         }
         return;
       }
@@ -151,7 +249,7 @@ export default function App() {
     } else {
       await api.createMovie(payload);
       if (payload.listType === 'wishlist' || payload.listType === 'collection') {
-        setActiveTab(payload.listType);
+        navigate(payload.listType);
       }
       notify(payload.listType === 'wishlist' ? 'Auf Wunschliste gespeichert' : 'Zur Sammlung hinzugefügt');
     }
@@ -191,10 +289,20 @@ export default function App() {
     }
   };
 
+  const handleSelectMovie = (movie) => {
+    setSelectedMovie(movie);
+    navigate(activeTab, serverMode, movie.id);
+  };
+
+  const handleCloseDrawer = () => {
+    setSelectedMovie(null);
+    navigate(activeTab, serverMode, null);
+  };
+
   const handleCheckJellyfin = (title) => {
     setSelectedMovie(null);
     setJellyfinInitialQuery(title);
-    setActiveTab('jellyfin');
+    navigate('jellyfin', 'movies', null);
   };
 
   return (
@@ -205,7 +313,10 @@ export default function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'collection' ? 'active' : ''}`}
-              onClick={() => setActiveTab('collection')}
+              onClick={() => {
+                setSelectedMovie(null);
+                navigate('collection');
+              }}
             >
               <Disc3 size={15} />
               Sammlung
@@ -215,7 +326,10 @@ export default function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'wishlist' ? 'active' : ''}`}
-              onClick={() => setActiveTab('wishlist')}
+              onClick={() => {
+                setSelectedMovie(null);
+                navigate('wishlist');
+              }}
             >
               <Bookmark size={15} />
               Wunschliste
@@ -226,8 +340,9 @@ export default function App() {
               type="button"
               className={`nav-tab ${activeTab === 'jellyfin' ? 'active' : ''}`}
               onClick={() => {
+                setSelectedMovie(null);
                 setJellyfinInitialQuery('');
-                setActiveTab('jellyfin');
+                navigate('jellyfin', serverMode);
               }}
             >
               <Server size={15} />
@@ -267,6 +382,8 @@ export default function App() {
         {activeTab === 'jellyfin' ? (
           <JellyfinPanel
             initialQuery={jellyfinInitialQuery}
+            initialMode={serverMode}
+            onModeChange={(m) => navigate('jellyfin', m)}
             jellyfinStatus={jellyfinStatus}
             onOpenSettings={() => setShowSettings(true)}
             onNotify={notify}
@@ -285,7 +402,7 @@ export default function App() {
                   <p className="page-subtitle">
                     {activeTab === 'collection'
                       ? 'Physische Sammlung — automatisch mit TMDb & IMDb verknüpft'
-                      : 'Vorgemerkte Filme und Editionen mit Priorität & Budget'}
+                      : 'Vorgemerkte Filme und Editionen mit Priorität'}
                   </p>
                 </div>
               </div>
@@ -317,7 +434,7 @@ export default function App() {
                 </div>
               </section>
             ) : (
-              <section className="kpi-grid kpi-grid-2">
+              <section className="kpi-grid" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
                 <div className="kpi-card">
                   <div className="kpi-icon violet">
                     <Bookmark size={19} />
@@ -325,16 +442,6 @@ export default function App() {
                   <div className="kpi-content">
                     <div className="kpi-value">{stats.wishlistCount}</div>
                     <div className="kpi-label">Vorgemerkte Titel</div>
-                  </div>
-                </div>
-
-                <div className="kpi-card">
-                  <div className="kpi-icon gold">
-                    <Wallet size={19} />
-                  </div>
-                  <div className="kpi-content">
-                    <div className="kpi-value">{stats.wishlistBudget.toFixed(2)} €</div>
-                    <div className="kpi-label">Geschätztes Budget</div>
                   </div>
                 </div>
               </section>
@@ -431,13 +538,13 @@ export default function App() {
             ) : viewMode === 'grid' ? (
               <div className="movie-grid">
                 {movies.map((movie) => (
-                  <MovieCard key={movie.id} movie={movie} onClick={setSelectedMovie} />
+                  <MovieCard key={movie.id} movie={movie} onClick={handleSelectMovie} />
                 ))}
               </div>
             ) : (
               <div className="movie-list">
                 {movies.map((movie) => (
-                  <MovieRow key={movie.id} movie={movie} onClick={setSelectedMovie} />
+                  <MovieRow key={movie.id} movie={movie} onClick={handleSelectMovie} />
                 ))}
               </div>
             )}
@@ -492,7 +599,7 @@ export default function App() {
       {selectedMovie ? (
         <MovieDetailDrawer
           movie={selectedMovie}
-          onClose={() => setSelectedMovie(null)}
+          onClose={handleCloseDrawer}
           onEdit={(movie) => {
             setEditingMovie(movie);
             setShowFormModal(true);

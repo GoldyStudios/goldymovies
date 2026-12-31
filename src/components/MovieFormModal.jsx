@@ -464,7 +464,7 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
             onClick={() => setShowAdvanced((v) => !v)}
           >
             {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            {showAdvanced ? 'Weniger Optionen' : 'Weitere Optionen (Edition, Notiz, Zielpreis…)'}
+            {showAdvanced ? 'Weniger Optionen' : 'Weitere Optionen (Edition, Notiz…)'}
           </button>
 
           {showAdvanced ? (
@@ -531,31 +531,18 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
                   />
                 </div>
               ) : (
-                <>
-                  <div className="field">
-                    <label className="label">Priorität</label>
-                    <select
-                      className="select"
-                      value={form.priority}
-                      onChange={(e) => handleChange('priority', e.target.value)}
-                    >
-                      <option value="high">Hoch</option>
-                      <option value="medium">Mittel</option>
-                      <option value="low">Niedrig</option>
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label className="label">Zielpreis (€)</label>
-                    <input
-                      className="input"
-                      type="number"
-                      step="0.01"
-                      value={form.targetPrice}
-                      onChange={(e) => handleChange('targetPrice', e.target.value)}
-                      placeholder="24.99"
-                    />
-                  </div>
-                </>
+                <div className="field">
+                  <label className="label">Priorität</label>
+                  <select
+                    className="select"
+                    value={form.priority}
+                    onChange={(e) => handleChange('priority', e.target.value)}
+                  >
+                    <option value="high">Hoch</option>
+                    <option value="medium">Mittel</option>
+                    <option value="low">Niedrig</option>
+                  </select>
+                </div>
               )}
 
               <div className="field full">

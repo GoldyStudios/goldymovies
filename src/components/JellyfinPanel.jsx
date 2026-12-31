@@ -32,8 +32,22 @@ const SIZE_FILTERS = [
   { key: 'lt10', label: '< 10 GB' },
 ];
 
-export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSettings, onNotify }) {
-  const [mode, setMode] = useState('movies'); // 'movies' | 'series' | 'duplicates'
+export function JellyfinPanel({
+  initialQuery = '',
+  initialMode = 'movies',
+  onModeChange,
+  jellyfinStatus,
+  onOpenSettings,
+  onNotify,
+}) {
+  const [mode, setMode] = useState(initialMode); // 'movies' | 'series' | 'duplicates' | 'watch-once' | 'shrink'
+
+  useEffect(() => {
+    if (initialMode && initialMode !== mode) {
+      setMode(initialMode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMode]);
 
   // Movies state
   const [query, setQuery] = useState(initialQuery);
@@ -298,6 +312,7 @@ export function JellyfinPanel({ initialQuery = '', jellyfinStatus, onOpenSetting
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
+    onModeChange?.(nextMode);
     setError('');
     if (nextMode === 'series' && isConnected && !seriesLoaded) {
       runSeriesSearch({ term: '' });

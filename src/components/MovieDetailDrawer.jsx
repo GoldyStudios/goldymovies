@@ -42,6 +42,7 @@ export function MovieDetailDrawer({
   const [showCoverPicker, setShowCoverPicker] = useState(false);
   const [coverPosters, setCoverPosters] = useState([]);
   const [coverLoading, setCoverLoading] = useState(false);
+  const [coverFilterId, setCoverFilterId] = useState('all');
   const [customCoverUrl, setCustomCoverUrl] = useState('');
 
   useEffect(() => {
@@ -98,16 +99,41 @@ export function MovieDetailDrawer({
     onMovieUpdated?.(updated);
   };
 
-  const handleOpenCoverPicker = async () => {
-    const next = !showCoverPicker;
-    setShowCoverPicker(next);
-    if (!next) return;
+  const handleOpenCoverPicker = async (specificImdbId = null) => {
+    if (specificImdbId === null) {
+      const next = !showCoverPicker;
+      setShowCoverPicker(next);
+      if (!next) return;
+      setCoverFilterId('all');
+    }
+
     setCoverLoading(true);
     try {
-      const imdbId = movie.imdbId || movie.boxsetItems?.[0]?.imdbId || '';
-      const q = movie.title || movie.boxsetItems?.[0]?.title || '';
-      const res = await api.getImdbPosters({ imdbId, q });
-      setCoverPosters(res.posters || []);
+      const boxItemsWithImdb = (movie.boxsetItems || []).filter((it) => it.imdbId);
+      if (specificImdbId && specificImdbId !== 'all') {
+        const res = await api.getImdbPosters({ imdbId: specificImdbId });
+        setCoverPosters(res.posters || []);
+      } else if (boxItemsWithImdb.length > 0) {
+        const imdbIds = boxItemsWithImdb.map((it) => it.imdbId);
+        const res = await api.getImdbPosters({ imdbIds });
+        const ownPosters = (movie.boxsetItems || [])
+          .filter((it) => it.posterUrl)
+          .map((it) => ({ url: it.posterUrl, lang: 'box', imdbId: it.imdbId, title: it.title }));
+        const seen = new Set();
+        const merged = [];
+        for (const p of [...ownPosters, ...(res.posters || [])]) {
+          if (!p?.url || seen.has(p.url)) continue;
+          seen.add(p.url);
+          merged.push(p);
+        }
+        setCoverPosters(merged);
+      } else {
+        const res = await api.getImdbPosters({
+          imdbId: movie.imdbId || '',
+          q: movie.title || '',
+        });
+        setCoverPosters(res.posters || []);
+      }
     } catch {
       setCoverPosters([]);
     } finally {
@@ -179,7 +205,7 @@ export function MovieDetailDrawer({
             <div style={{ marginTop: '12px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               <button
                 className="btn btn-secondary btn-sm btn-icon"
-                onClick={handleOpenCoverPicker}
+                onClick={() => handleOpenCoverPicker(null)}
                 title="Cover / Bild ändern"
                 type="button"
               >
@@ -245,6 +271,39 @@ export function MovieDetailDrawer({
               </button>
             </div>
 
+            {(movie.boxsetItems || []).filter((it) => it.imdbId).length > 1 ? (
+              <div
+                className="filter-pills jf-subtabs"
+                style={{ marginBottom: 10, maxWidth: '100%' }}
+              >
+                <button
+                  type="button"
+                  className={`pill ${coverFilterId === 'all' ? 'active' : ''}`}
+                  onClick={() => {
+                    setCoverFilterId('all');
+                    handleOpenCoverPicker('all');
+                  }}
+                >
+                  Alle Filme
+                </button>
+                {(movie.boxsetItems || [])
+                  .filter((it) => it.imdbId)
+                  .map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      className={`pill ${coverFilterId === it.imdbId ? 'active' : ''}`}
+                      onClick={() => {
+                        setCoverFilterId(it.imdbId);
+                        handleOpenCoverPicker(it.imdbId);
+                      }}
+                    >
+                      {it.title}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+
             {coverLoading ? (
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Loader2 size={13} className="spin" /> Lade Cover…
@@ -261,9 +320,9 @@ export function MovieDetailDrawer({
                     type="button"
                     className={`poster-picker-item ${movie.posterUrl === p.url ? 'active' : ''}`}
                     onClick={() => handleSelectCover(p.url)}
-                    title={`Cover wählen (${p.lang.toUpperCase()})`}
+                    title={p.title ? `${p.title} (${(p.lang || '').toUpperCase()})` : `Cover wählen (${(p.lang || '').toUpperCase()})`}
                   >
-                    <img src={p.url} alt="Cover Option" loading="lazy" />
+                    <img src={p.url} alt={p.title || 'Cover Option'} loading="lazy" />
                   </button>
                 ))}
               </div>
@@ -421,20 +480,15 @@ export function MovieDetailDrawer({
             </div>
             <div>
               <div className="detail-item-label">
-                {movie.listType === 'wishlist' ? 'Zielpreis / Priorität' : 'Regal / Standort'}
+                {movie.listType === 'wishlist' ? 'Priorität' : 'Regal / Standort'}
               </div>
               <div className="detail-item-value">
                 {movie.listType === 'wishlist'
-                  ? [
-                      movie.targetPrice ? `${movie.targetPrice.toFixed(2)} €` : null,
-                      movie.priority === 'high'
-                        ? 'Hoch'
-                        : movie.priority === 'low'
-                          ? 'Niedrig'
-                          : 'Mittel',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
+                  ? movie.priority === 'high'
+                    ? 'Hoch'
+                    : movie.priority === 'low'
+                      ? 'Niedrig'
+                      : 'Mittel'
                   : movie.shelfLocation || '—'}
               </div>
             </div>

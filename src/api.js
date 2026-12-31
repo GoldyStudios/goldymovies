@@ -77,10 +77,11 @@ export const api = {
   getImdbTitle: (imdbId, refresh = false) =>
     request(`/api/imdb/title/${encodeURIComponent(imdbId)}${refresh ? '?refresh=1' : ''}`),
 
-  getImdbPosters: ({ imdbId = '', q = '' } = {}) => {
+  getImdbPosters: ({ imdbId = '', q = '', imdbIds = [] } = {}) => {
     const params = new URLSearchParams();
     if (imdbId) params.set('imdbId', imdbId);
     if (q) params.set('q', q);
+    if (imdbIds?.length) params.set('imdbIds', imdbIds.join(','));
     return request(`/api/imdb/posters?${params.toString()}`);
   },
 

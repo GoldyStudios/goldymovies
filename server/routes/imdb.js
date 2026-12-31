@@ -45,12 +45,45 @@ router.get('/title/:imdbId', async (req, res, next) => {
   }
 });
 
-// GET /api/imdb/posters?imdbId=&q=
+// GET /api/imdb/posters?imdbId=&q=&imdbIds=tt1,tt2,...
 router.get('/posters', async (req, res, next) => {
   try {
     const effective = getEffectiveConfig();
+    const rawIds = String(req.query.imdbIds || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^tt\d+$/.test(s))
+      .slice(0, 15);
+
+    if (rawIds.length > 1) {
+      const chunks = await Promise.all(
+        rawIds.map(async (id) => {
+          try {
+            const data = await getAvailablePosters({
+              imdbId: id,
+              tmdbApiKey: effective.tmdbApiKey,
+            });
+            return (data.posters || []).slice(0, 6).map((p) => ({ ...p, imdbId: id }));
+          } catch {
+            return [];
+          }
+        })
+      );
+
+      const seen = new Set();
+      const merged = [];
+      for (const list of chunks) {
+        for (const p of list) {
+          if (seen.has(p.url)) continue;
+          seen.add(p.url);
+          merged.push(p);
+        }
+      }
+      return res.json({ posters: merged, source: 'tmdb' });
+    }
+
     const data = await getAvailablePosters({
-      imdbId: String(req.query.imdbId || '').trim(),
+      imdbId: rawIds[0] || String(req.query.imdbId || '').trim(),
       query: String(req.query.q || '').trim(),
       tmdbApiKey: effective.tmdbApiKey,
     });

@@ -71,7 +71,7 @@ export function MovieCard({ movie, onClick }) {
           </span>
           {movie.listType === 'wishlist' ? (
             <span className={`badge ${priority.cls}`} style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {movie.targetPrice ? `${movie.targetPrice.toFixed(2)} €` : priority.label}
+              {priority.label}
             </span>
           ) : null}
         </div>
@@ -140,9 +140,7 @@ export function MovieRow({ movie, onClick }) {
 
       <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'right' }}>
         {movie.listType === 'wishlist'
-          ? movie.targetPrice
-            ? `${movie.targetPrice.toFixed(2)} €`
-            : PRIORITY_MAP[movie.priority]?.label || 'Mittel'
+          ? PRIORITY_MAP[movie.priority]?.label || 'Mittel'
           : movie.edition && movie.edition !== 'Standard'
             ? movie.edition
             : movie.shelfLocation || '—'}

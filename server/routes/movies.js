@@ -107,6 +107,12 @@ function cleanOptionalNumber(val) {
   return Number.isFinite(num) ? num : null;
 }
 
+function parsePositiveId(raw) {
+  if (!/^\d+$/.test(String(raw || ''))) return null;
+  const num = Number(raw);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
 // GET /api/stats
 router.get('/stats', (_req, res) => {
   const summary = db
@@ -174,7 +180,9 @@ router.get('/movies', (req, res) => {
 
 // GET /api/movies/:id
 router.get('/movies/:id', (req, res) => {
-  const row = db.prepare('SELECT * FROM movies WHERE id = ?').get(Number(req.params.id));
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Ungültige ID.' });
+  const row = db.prepare('SELECT * FROM movies WHERE id = ?').get(id);
   if (!row) {
     return res.status(404).json({ error: 'Film nicht gefunden.' });
   }
@@ -184,7 +192,8 @@ router.get('/movies/:id', (req, res) => {
 
 // POST /api/movies/:id/items  -> Film in ein Boxset hinzufügen
 router.post('/movies/:id/items', (req, res) => {
-  const boxsetId = Number(req.params.id);
+  const boxsetId = parsePositiveId(req.params.id);
+  if (!boxsetId) return res.status(400).json({ error: 'Ungültige Boxset-ID.' });
   const parent = db.prepare('SELECT id FROM movies WHERE id = ?').get(boxsetId);
   if (!parent) {
     return res.status(404).json({ error: 'Boxset nicht gefunden.' });
@@ -219,8 +228,9 @@ router.post('/movies/:id/items', (req, res) => {
 
 // DELETE /api/movies/:id/items/:itemId  -> Film aus einem Boxset entfernen
 router.delete('/movies/:id/items/:itemId', (req, res) => {
-  const boxsetId = Number(req.params.id);
-  const itemId = Number(req.params.itemId);
+  const boxsetId = parsePositiveId(req.params.id);
+  const itemId = parsePositiveId(req.params.itemId);
+  if (!boxsetId || !itemId) return res.status(400).json({ error: 'Ungültige ID.' });
   db.prepare('DELETE FROM boxset_items WHERE id = ? AND boxset_id = ?').run(itemId, boxsetId);
   const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
   if (!updatedParent) {
@@ -302,7 +312,8 @@ router.post('/movies', (req, res) => {
 
 // PATCH /api/movies/:id
 router.patch('/movies/:id', (req, res) => {
-  const id = Number(req.params.id);
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Ungültige ID.' });
   const existing = db.prepare('SELECT * FROM movies WHERE id = ?').get(id);
   if (!existing) {
     return res.status(404).json({ error: 'Film nicht gefunden.' });
@@ -358,7 +369,8 @@ router.patch('/movies/:id', (req, res) => {
 
 // POST /api/movies/:id/move
 router.post('/movies/:id/move', (req, res) => {
-  const id = Number(req.params.id);
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Ungültige ID.' });
   const existing = db.prepare('SELECT * FROM movies WHERE id = ?').get(id);
   if (!existing) {
     return res.status(404).json({ error: 'Film nicht gefunden.' });
@@ -433,7 +445,8 @@ router.post('/movies/:id/refresh-imdb', async (req, res, next) => {
 
 // DELETE /api/movies/:id
 router.delete('/movies/:id', (req, res) => {
-  const id = Number(req.params.id);
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Ungültige ID.' });
   const result = db.prepare('DELETE FROM movies WHERE id = ?').run(id);
   if (result.changes === 0) {
     return res.status(404).json({ error: 'Film nicht gefunden.' });
