@@ -47,18 +47,19 @@ function attachBoxsetItems(movies, searchTerm = '') {
 
   return movies.map((m) => {
     const boxsetItems = grouped.get(m.id) || [];
-    const matchedBoxsetItem = q
-      ? boxsetItems.find(
+    const matchedBoxsetItems = q
+      ? boxsetItems.filter(
           (it) =>
             (it.title || '').toLowerCase().includes(q) ||
             (it.imdbId || '').toLowerCase().includes(q)
-        ) || null
-      : null;
+        )
+      : [];
 
     return {
       ...m,
       boxsetItems,
-      matchedBoxsetItem,
+      matchedBoxsetItem: matchedBoxsetItems[0] || null,
+      matchedBoxsetItems,
     };
   });
 }
@@ -164,18 +165,126 @@ router.get('/movies', (req, res) => {
 
   const searchStr = search && String(search).trim() ? String(search).trim() : '';
   if (searchStr) {
-    const pattern = `%${searchStr.toLowerCase()}%`;
-    clauses.push(
-      `(lower(title) LIKE ? OR lower(COALESCE(original_title, '')) LIKE ? OR lower(COALESCE(director, '')) LIKE ? OR lower(COALESCE(genre, '')) LIKE ? OR lower(COALESCE(imdb_id, '')) LIKE ? OR lower(COALESCE(notes, '')) LIKE ? OR EXISTS (SELECT 1 FROM boxset_items bi WHERE bi.boxset_id = movies.id AND (lower(bi.title) LIKE ? OR lower(COALESCE(bi.imdb_id, '')) LIKE ?)))`
-    );
-    params.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+    // Auch Wort-Teile und Varianten ohne Bindestrich/Doppelpunkt sauber matchen
+    const tokens = searchStr
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 6);
+
+    for (const token of tokens) {
+      const pattern = `%${token}%`;
+      clauses.push(
+        `(lower(title) LIKE ? OR lower(COALESCE(original_title, '')) LIKE ? OR lower(COALESCE(director, '')) LIKE ? OR lower(COALESCE(genre, '')) LIKE ? OR lower(COALESCE(imdb_id, '')) LIKE ? OR lower(COALESCE(notes, '')) LIKE ? OR EXISTS (SELECT 1 FROM boxset_items bi WHERE bi.boxset_id = movies.id AND (lower(bi.title) LIKE ? OR lower(COALESCE(bi.imdb_id, '')) LIKE ?)))`
+      );
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+    }
   }
 
   const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const orderSql = ALLOWED_SORTS[sort] || ALLOWED_SORTS.created_desc;
 
   const rows = db.prepare(`SELECT * FROM movies ${whereSql} ORDER BY ${orderSql}`).all(...params);
-  res.json({ items: attachBoxsetItems(rows.map(toMovieResponse), searchStr) });
+  let items = attachBoxsetItems(rows.map(toMovieResponse), searchStr);
+
+  // Bei aktiver Suche: wenn ein Einzelfilm bereits in einem gefundenen Boxset enthalten ist,
+  // nur das Boxset anzeigen statt doppelter Einzeleinträge.
+  if (searchStr) {
+    const matchedBoxes = items.filter(
+      (m) => (m.edition === 'Boxset' || m.format === 'Boxset' || m.boxsetItems.length > 0) && m.boxsetItems.length > 0
+    );
+    if (matchedBoxes.length > 0) {
+      const coveredImdbIds = new Set();
+      const coveredTitles = new Set();
+      for (const box of matchedBoxes) {
+        for (const bi of box.boxsetItems) {
+          if (bi.imdbId) coveredImdbIds.add(String(bi.imdbId).toLowerCase());
+          if (bi.title) coveredTitles.add(bi.title.trim().toLowerCase());
+        }
+      }
+
+      items = items.filter((m) => {
+        const isBox = m.edition === 'Boxset' || m.format === 'Boxset' || m.boxsetItems.length > 0;
+        if (isBox) return true;
+        if (m.imdbId && coveredImdbIds.has(String(m.imdbId).toLowerCase())) return false;
+        if (m.title && coveredTitles.has(m.title.trim().toLowerCase())) return false;
+        return true;
+      });
+    }
+  }
+
+  res.json({ items });
+});
+
+// GET /api/movies/check-duplicate?imdbId=&title=&year=
+router.get('/movies/check-duplicate', (req, res) => {
+  const imdbId = cleanOptionalText(req.query.imdbId);
+  const title = cleanOptionalText(req.query.title);
+  const year = cleanOptionalNumber(req.query.year);
+
+  const matches = [];
+
+  if (imdbId) {
+    const direct = db
+      .prepare('SELECT id, title, year, list_type, edition FROM movies WHERE lower(imdb_id) = lower(?)')
+      .all(imdbId);
+    for (const r of direct) {
+      matches.push({ id: r.id, title: r.title, year: r.year, listType: r.list_type, inBoxset: false });
+    }
+
+    const inBox = db
+      .prepare(
+        `SELECT m.id, m.title, m.year, m.list_type, bi.title AS item_title
+         FROM boxset_items bi
+         JOIN movies m ON m.id = bi.boxset_id
+         WHERE lower(bi.imdb_id) = lower(?)`
+      )
+      .all(imdbId);
+    for (const r of inBox) {
+      matches.push({
+        id: r.id,
+        title: r.title,
+        year: r.year,
+        listType: r.list_type,
+        inBoxset: true,
+        itemTitle: r.item_title,
+      });
+    }
+  }
+
+  if (matches.length === 0 && title) {
+    const norm = title.toLowerCase();
+    const direct = db
+      .prepare(
+        `SELECT id, title, year, list_type, edition FROM movies
+         WHERE lower(title) = ? ${year ? 'AND (year = ? OR year IS NULL)' : ''}`
+      )
+      .all(...(year ? [norm, year] : [norm]));
+    for (const r of direct) {
+      matches.push({ id: r.id, title: r.title, year: r.year, listType: r.list_type, inBoxset: false });
+    }
+
+    const inBox = db
+      .prepare(
+        `SELECT m.id, m.title, m.year, m.list_type, bi.title AS item_title
+         FROM boxset_items bi
+         JOIN movies m ON m.id = bi.boxset_id
+         WHERE lower(bi.title) = ?`
+      )
+      .all(norm);
+    for (const r of inBox) {
+      matches.push({
+        id: r.id,
+        title: r.title,
+        year: r.year,
+        listType: r.list_type,
+        inBoxset: true,
+        itemTitle: r.item_title,
+      });
+    }
+  }
+
+  res.json({ exists: matches.length > 0, matches });
 });
 
 // GET /api/movies/:id
@@ -205,6 +314,26 @@ router.post('/movies/:id/items', (req, res) => {
     return res.status(400).json({ error: 'Ein Filmtitel ist erforderlich.' });
   }
 
+  const imdbId = cleanOptionalText(body.imdbId);
+  const year = cleanOptionalNumber(body.year);
+
+  // Duplikate innerhalb derselben Box verhindern (nach IMDb-ID oder Titel + Jahr)
+  const existing = imdbId
+    ? db
+        .prepare('SELECT id FROM boxset_items WHERE boxset_id = ? AND lower(imdb_id) = lower(?) LIMIT 1')
+        .get(boxsetId, imdbId)
+    : db
+        .prepare(
+          'SELECT id FROM boxset_items WHERE boxset_id = ? AND lower(title) = lower(?) AND COALESCE(year, 0) = COALESCE(?, 0) LIMIT 1'
+        )
+        .get(boxsetId, title, year);
+
+  if (existing) {
+    const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
+    const [withItems] = attachBoxsetItems([toMovieResponse(updatedParent)]);
+    return res.json(withItems);
+  }
+
   const maxRow = db
     .prepare('SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM boxset_items WHERE boxset_id = ?')
     .get(boxsetId);
@@ -215,8 +344,8 @@ router.post('/movies/:id/items', (req, res) => {
   ).run(
     boxsetId,
     title,
-    cleanOptionalNumber(body.year),
-    cleanOptionalText(body.imdbId),
+    year,
+    imdbId,
     cleanOptionalText(body.posterUrl),
     (maxRow?.max_order || 0) + 1
   );
@@ -224,6 +353,75 @@ router.post('/movies/:id/items', (req, res) => {
   const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
   const [withItems] = attachBoxsetItems([toMovieResponse(updatedParent)]);
   res.status(201).json(withItems);
+});
+
+// POST /api/movies/:id/convert-to-boxset  -> Einzelfilm zur Filmbox erweitern (behält sich selbst als 1. Teil)
+router.post('/movies/:id/convert-to-boxset', (req, res) => {
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Ungültige ID.' });
+
+  const movie = db.prepare('SELECT * FROM movies WHERE id = ?').get(id);
+  if (!movie) {
+    return res.status(404).json({ error: 'Film nicht gefunden.' });
+  }
+
+  db.exec('BEGIN');
+  try {
+    db.prepare("UPDATE movies SET edition = 'Boxset', updated_at = datetime('now') WHERE id = ?").run(id);
+    const existingCount = db
+      .prepare('SELECT COUNT(*) as c FROM boxset_items WHERE boxset_id = ?')
+      .get(id)?.c || 0;
+
+    if (existingCount === 0) {
+      db.prepare(
+        `INSERT INTO boxset_items (boxset_id, title, year, imdb_id, poster_url, sort_order)
+         VALUES (?, ?, ?, ?, ?, 1)`
+      ).run(id, movie.title, movie.year ?? null, movie.imdb_id ?? null, movie.poster_url ?? null);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  const updated = db.prepare('SELECT * FROM movies WHERE id = ?').get(id);
+  const [withItems] = attachBoxsetItems([toMovieResponse(updated)]);
+  res.json(withItems);
+});
+
+// PATCH /api/movies/:id/items/reorder  -> Reihenfolge der Filme in einer Box speichern
+router.patch('/movies/:id/items/reorder', (req, res) => {
+  const boxsetId = parsePositiveId(req.params.id);
+  if (!boxsetId) return res.status(400).json({ error: 'Ungültige Boxset-ID.' });
+
+  const itemIds = Array.isArray(req.body?.itemIds)
+    ? req.body.itemIds.map(parsePositiveId).filter(Boolean)
+    : [];
+  if (itemIds.length === 0) {
+    return res.status(400).json({ error: 'Keine gültigen itemIds übergeben.' });
+  }
+
+  const updateStmt = db.prepare(
+    'UPDATE boxset_items SET sort_order = ? WHERE id = ? AND boxset_id = ?'
+  );
+
+  db.exec('BEGIN');
+  try {
+    itemIds.forEach((itemId, idx) => {
+      updateStmt.run(idx + 1, itemId, boxsetId);
+    });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  const updatedParent = db.prepare('SELECT * FROM movies WHERE id = ?').get(boxsetId);
+  if (!updatedParent) {
+    return res.status(404).json({ error: 'Boxset nicht gefunden.' });
+  }
+  const [withItems] = attachBoxsetItems([toMovieResponse(updatedParent)]);
+  res.json(withItems);
 });
 
 // DELETE /api/movies/:id/items/:itemId  -> Film aus einem Boxset entfernen

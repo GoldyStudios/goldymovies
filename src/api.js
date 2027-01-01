@@ -72,6 +72,25 @@ export const api = {
       method: 'DELETE',
     }),
 
+  convertToBoxset: (id) =>
+    request(`/api/movies/${id}/convert-to-boxset`, {
+      method: 'POST',
+    }),
+
+  reorderBoxsetItems: (boxsetId, itemIds) =>
+    request(`/api/movies/${boxsetId}/items/reorder`, {
+      method: 'PATCH',
+      body: JSON.stringify({ itemIds }),
+    }),
+
+  checkDuplicate: ({ imdbId = '', title = '', year = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (imdbId) params.set('imdbId', imdbId);
+    if (title) params.set('title', title);
+    if (year) params.set('year', String(year));
+    return request(`/api/movies/check-duplicate?${params.toString()}`);
+  },
+
   searchImdb: (query) => request(`/api/imdb/search?q=${encodeURIComponent(query)}`),
 
   getImdbTitle: (imdbId, refresh = false) =>
@@ -135,6 +154,12 @@ export const api = {
   removeJellyfinShrink: (jellyfinId) =>
     request(`/api/jellyfin/shrink/${encodeURIComponent(jellyfinId)}`, {
       method: 'DELETE',
+    }),
+
+  revealInFinder: (filePath) =>
+    request('/api/jellyfin/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ path: filePath }),
     }),
 
   getSettings: () => request('/api/settings'),

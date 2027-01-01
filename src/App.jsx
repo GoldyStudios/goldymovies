@@ -15,6 +15,10 @@ import {
   Download,
   ArrowUpCircle,
   ExternalLink,
+  Pencil,
+  Trash2,
+  ArrowRightLeft,
+  X,
 } from 'lucide-react';
 import { api } from './api.js';
 import { MovieCard, MovieRow } from './components/MovieCard.jsx';
@@ -105,6 +109,7 @@ export default function App() {
   const [showFormModal, setShowFormModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSystem, setShowSystem] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null); // { x, y, movie }
   const [toast, setToast] = useState(null);
   const [versionInfo, setVersionInfo] = useState(null);
 
@@ -197,11 +202,13 @@ export default function App() {
     api.getSystemVersion().then(setVersionInfo).catch(() => {});
   }, [loadStatsAndStatus]);
 
-  // Tastaturkürzel: "/" fokussiert die Suche, "Esc" schließt offene Modals/Drawer
+  // Tastaturkürzel: "/" oder "Leertaste" fokussiert Suche, "Esc" schließt Overlays oder leert Suche
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (showFormModal) {
+        if (contextMenu) {
+          setContextMenu(null);
+        } else if (showFormModal) {
           setShowFormModal(false);
           setEditingMovie(null);
         } else if (showSettings) {
@@ -211,16 +218,32 @@ export default function App() {
         } else if (selectedMovie) {
           setSelectedMovie(null);
           navigate(activeTab, serverMode, null);
+        } else if (search) {
+          setSearch('');
+          const activeInput = document.querySelector('main .search-input');
+          activeInput?.blur?.();
+        } else {
+          const activeInput = document.querySelector('main .search-input');
+          if (activeInput && document.activeElement === activeInput) {
+            activeInput.blur();
+          }
         }
         return;
       }
 
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if ((e.key === '/' || e.key === ' ') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const tag = e.target?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          tag === 'A' ||
+          e.target?.isContentEditable
+        ) {
           return;
         }
-        if (showFormModal || showSettings || showSystem) return;
+        if (showFormModal || showSettings || showSystem || selectedMovie || contextMenu) return;
         const input = document.querySelector('main .search-input');
         if (input) {
           e.preventDefault();
@@ -230,9 +253,15 @@ export default function App() {
       }
     };
 
+    const closeMenu = () => setContextMenu(null);
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showFormModal, showSettings, showSystem, selectedMovie]);
+    window.addEventListener('click', closeMenu);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('click', closeMenu);
+    };
+  }, [showFormModal, showSettings, showSystem, selectedMovie, contextMenu, search, activeTab, serverMode, navigate]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -297,6 +326,22 @@ export default function App() {
   const handleCloseDrawer = () => {
     setSelectedMovie(null);
     navigate(activeTab, serverMode, null);
+  };
+
+  const handleContextMenu = (e, movie) => {
+    const menuWidth = 220;
+    const menuHeight = 280;
+    const x = Math.min(e.clientX, window.innerWidth - menuWidth - 12);
+    const y = Math.min(e.clientY, window.innerHeight - menuHeight - 12);
+    setContextMenu({ x: Math.max(8, x), y: Math.max(8, y), movie });
+  };
+
+  const handleConvertToBoxset = async (movie) => {
+    const updated = await api.convertToBoxset(movie.id);
+    setSelectedMovie(updated);
+    navigate(activeTab, serverMode, updated.id);
+    notify(`„${updated.title}“ zur Filmbox erweitert`);
+    loadMovies();
   };
 
   const handleCheckJellyfin = (title) => {
@@ -451,11 +496,21 @@ export default function App() {
               <div className="search-box">
                 <Search size={15} />
                 <input
-                  className="input search-input"
+                  className={`input search-input ${search ? 'has-clear' : ''}`}
                   placeholder="Titel, Regie oder Genre filtern…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
+                {search ? (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setSearch('')}
+                    aria-label="Suche leeren"
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
               </div>
 
               <div className="toolbar-right">
@@ -538,13 +593,23 @@ export default function App() {
             ) : viewMode === 'grid' ? (
               <div className="movie-grid">
                 {movies.map((movie) => (
-                  <MovieCard key={movie.id} movie={movie} onClick={handleSelectMovie} />
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    onClick={handleSelectMovie}
+                    onContextMenu={handleContextMenu}
+                  />
                 ))}
               </div>
             ) : (
               <div className="movie-list">
                 {movies.map((movie) => (
-                  <MovieRow key={movie.id} movie={movie} onClick={handleSelectMovie} />
+                  <MovieRow
+                    key={movie.id}
+                    movie={movie}
+                    onClick={handleSelectMovie}
+                    onContextMenu={handleContextMenu}
+                  />
                 ))}
               </div>
             )}
@@ -652,6 +717,84 @@ export default function App() {
           }}
           onNotify={notify}
         />
+      ) : null}
+
+      {contextMenu ? (
+        <div
+          className="context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="context-menu-header">{contextMenu.movie.title}</div>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              handleSelectMovie(contextMenu.movie);
+              setContextMenu(null);
+            }}
+          >
+            <Film size={14} /> Details öffnen
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              setEditingMovie(contextMenu.movie);
+              setShowFormModal(true);
+              setContextMenu(null);
+            }}
+          >
+            <Pencil size={14} /> Bearbeiten
+          </button>
+          {!(
+            contextMenu.movie.edition === 'Boxset' ||
+            contextMenu.movie.format === 'Boxset' ||
+            (contextMenu.movie.boxsetItems?.length || 0) > 0
+          ) ? (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                handleConvertToBoxset(contextMenu.movie);
+                setContextMenu(null);
+              }}
+            >
+              <Layers size={14} /> Zur Filmbox erweitern
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              handleMoveMovie(contextMenu.movie);
+              setContextMenu(null);
+            }}
+          >
+            <ArrowRightLeft size={14} />
+            {contextMenu.movie.listType === 'wishlist' ? 'In Sammlung' : 'Auf Wunschliste'}
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              handleCheckJellyfin(contextMenu.movie.title);
+              setContextMenu(null);
+            }}
+          >
+            <Server size={14} /> In Jellyfin suchen
+          </button>
+          <button
+            type="button"
+            className="context-menu-item danger"
+            onClick={() => {
+              handleDeleteMovie(contextMenu.movie);
+              setContextMenu(null);
+            }}
+          >
+            <Trash2 size={14} /> Löschen
+          </button>
+        </div>
       ) : null}
 
       {toast ? (

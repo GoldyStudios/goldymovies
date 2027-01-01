@@ -67,6 +67,7 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
   const [showAdvanced, setShowAdvanced] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [dupMatches, setDupMatches] = useState([]);
 
   useEffect(() => {
     if (searchQuery.trim().length < 2) {
@@ -128,12 +129,43 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
       posterUrl: detail.poster || prev.posterUrl,
     }));
     setLoadingDetail(false);
+
+    // Prüfen, ob der Film bereits in Sammlung oder Boxset liegt
+    try {
+      const dup = await api.checkDuplicate({
+        imdbId: detail.imdbId || item.imdbId || '',
+        title: detail.title || item.title || '',
+        year: detail.year ?? item.year ?? '',
+      });
+      setDupMatches(dup.matches || []);
+    } catch {
+      setDupMatches([]);
+    }
   };
 
   const handleAddToBox = async (item) => {
-    // Sofort sichtbar hinzufügen, IMDb-ID & Details im Hintergrund nachladen
     const tempId = item.lookupId || item.imdbId || `${item.title}-${item.year}`;
-    if (boxItems.some((b) => b._key === tempId)) return;
+    const normTitle = String(item.title || '').trim().toLowerCase();
+    // Wenn bereits ausgewählt (per Key, IMDb-ID oder Titel+Jahr): Klick entfernt ihn sauber
+    const exists = boxItems.some(
+      (b) =>
+        b._key === tempId ||
+        (item.imdbId && b.imdbId === item.imdbId) ||
+        (String(b.title || '').trim().toLowerCase() === normTitle && (b.year || null) === (item.year || null))
+    );
+    if (exists) {
+      setBoxItems((prev) =>
+        prev.filter(
+          (b) =>
+            !(
+              b._key === tempId ||
+              (item.imdbId && b.imdbId === item.imdbId) ||
+              (String(b.title || '').trim().toLowerCase() === normTitle && (b.year || null) === (item.year || null))
+            )
+        )
+      );
+      return;
+    }
 
     const base = {
       _key: tempId,
@@ -150,8 +182,7 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
       setForm((prev) => ({ ...prev, posterUrl: prev.posterUrl || item.poster }));
     }
 
-    setSearchResults([]);
-    setSearchQuery('');
+    // Suchbegriff & Ergebnisliste bewusst stehen lassen, damit Teil 1, 2, 3 … direkt nacheinander anklickbar sind!
 
     const detail = await fetchDetailBestEffort(item);
     setBoxItems((prev) =>
@@ -306,7 +337,7 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
               <div className="search-box" style={{ maxWidth: 'none' }}>
                 <Search size={15} />
                 <input
-                  className="input search-input"
+                  className={`input search-input ${searchQuery ? 'has-clear' : ''}`}
                   placeholder={
                     entryType === 'boxset'
                       ? 'z. B. Matrix, Reloaded, Revolutions…'
@@ -316,6 +347,19 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
                   onChange={(e) => setSearchQuery(e.target.value)}
                   autoFocus={entryType === 'single'}
                 />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchResults([]);
+                    }}
+                    aria-label="Suche leeren"
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
               </div>
 
               {searching ? (
@@ -324,42 +368,60 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
                 </div>
               ) : searchResults.length > 0 ? (
                 <div className="imdb-results">
-                  {searchResults.map((item) => (
-                    <button
-                      key={item.lookupId || item.imdbId || item.tmdbId}
-                      type="button"
-                      className="imdb-item"
-                      onClick={() =>
-                        entryType === 'boxset' ? handleAddToBox(item) : handleSelectSingle(item)
-                      }
-                    >
-                      <div className="imdb-thumb">
-                        {item.poster ? <img src={item.poster} alt={item.title} /> : <Film size={14} />}
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-                          {item.title}{' '}
-                          {item.year ? (
-                            <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                              ({item.year})
-                            </span>
-                          ) : null}
+                  {searchResults.map((item) => {
+                    const key = item.lookupId || item.imdbId || `${item.title}-${item.year}`;
+                    const isAdded =
+                      entryType === 'boxset' &&
+                      boxItems.some((b) => b._key === key || (item.imdbId && b.imdbId === item.imdbId));
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className="imdb-item"
+                        style={isAdded ? { borderColor: 'rgba(52,211,153,0.45)', background: 'rgba(52,211,153,0.06)' } : undefined}
+                        onClick={() =>
+                          entryType === 'boxset' ? handleAddToBox(item) : handleSelectSingle(item)
+                        }
+                      >
+                        <div className="imdb-thumb">
+                          {item.poster ? <img src={item.poster} alt={item.title} /> : <Film size={14} />}
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item.actors || '—'}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            {item.title}{' '}
+                            {item.year ? (
+                              <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                                ({item.year})
+                              </span>
+                            ) : null}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.actors || '—'}
+                          </div>
                         </div>
-                      </div>
-                      <span className="badge badge-gold" style={{ fontSize: 10.5 }}>
-                        {entryType === 'boxset' ? (
-                          <>
-                            <Plus size={10} /> Rein
-                          </>
-                        ) : (
-                          'Auswählen'
-                        )}
-                      </span>
-                    </button>
-                  ))}
+                        <span
+                          className={`badge ${isAdded ? 'badge-green' : 'badge-gold'}`}
+                          style={{ fontSize: 10.5 }}
+                          title={isAdded ? 'Klicken zum Entfernen' : undefined}
+                        >
+                          {entryType === 'boxset' ? (
+                            isAdded ? (
+                              <>
+                                <Check size={10} /> <X size={10} />
+                              </>
+                            ) : (
+                              <>
+                                <Plus size={10} /> Rein
+                              </>
+                            )
+                          ) : (
+                            'Auswählen'
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : null}
             </div>
@@ -401,6 +463,29 @@ export function MovieFormModal({ initialMovie, defaultListType = 'collection', o
                 ) : null}
               </div>
               <Check size={18} color="#34d399" />
+            </div>
+          ) : null}
+
+          {entryType === 'single' && !isEditing && dupMatches.length > 0 ? (
+            <div
+              className="hint-box"
+              style={{
+                borderColor: 'rgba(251, 191, 36, 0.42)',
+                color: 'var(--amber)',
+                background: 'var(--amber-soft)',
+                marginBottom: 14,
+              }}
+            >
+              <strong>Bereits vorhanden:</strong>{' '}
+              {dupMatches
+                .map((m) =>
+                  m.inBoxset
+                    ? `in Boxset „${m.title}“`
+                    : m.listType === 'collection'
+                      ? `in deiner Sammlung`
+                      : `auf deiner Wunschliste`
+                )
+                .join(' · ')}
             </div>
           ) : null}
 

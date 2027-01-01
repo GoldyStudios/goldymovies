@@ -14,7 +14,7 @@ function getFormatMeta(format) {
   return { cls: 'badge-dark', Icon: Disc3, label: format || 'Disc' };
 }
 
-export function MovieCard({ movie, onClick }) {
+export function MovieCard({ movie, onClick, onContextMenu }) {
   const isBoxset = movie.edition === 'Boxset' || movie.format === 'Boxset' || (movie.boxsetItems?.length || 0) > 0;
   const fmt = isBoxset
     ? { cls: 'badge-boxset', Icon: Layers, label: movie.boxsetItems?.length ? `Boxset · ${movie.boxsetItems.length}` : 'Boxset' }
@@ -24,7 +24,16 @@ export function MovieCard({ movie, onClick }) {
   const isSteelbook = movie.edition === 'Steelbook';
 
   return (
-    <button className="movie-card" onClick={() => onClick(movie)} type="button">
+    <button
+      className="movie-card"
+      onClick={() => onClick(movie)}
+      onContextMenu={(e) => {
+        if (!onContextMenu) return;
+        e.preventDefault();
+        onContextMenu(e, movie);
+      }}
+      type="button"
+    >
       <div className="poster-frame">
         {movie.posterUrl ? (
           <img
@@ -92,7 +101,7 @@ export function MovieCard({ movie, onClick }) {
   );
 }
 
-export function MovieRow({ movie, onClick }) {
+export function MovieRow({ movie, onClick, onContextMenu }) {
   const isBoxset = movie.edition === 'Boxset' || movie.format === 'Boxset' || (movie.boxsetItems?.length || 0) > 0;
   const fmt = isBoxset
     ? { cls: 'badge-boxset', Icon: Layers, label: movie.boxsetItems?.length ? `Boxset · ${movie.boxsetItems.length}` : 'Boxset' }
@@ -100,7 +109,16 @@ export function MovieRow({ movie, onClick }) {
   const FormatIcon = fmt.Icon;
 
   return (
-    <button className="movie-row" onClick={() => onClick(movie)} type="button">
+    <button
+      className="movie-row"
+      onClick={() => onClick(movie)}
+      onContextMenu={(e) => {
+        if (!onContextMenu) return;
+        e.preventDefault();
+        onContextMenu(e, movie);
+      }}
+      type="button"
+    >
       <div className="row-thumb">
         {movie.posterUrl ? (
           <img src={movie.posterUrl} alt={movie.title} loading="lazy" />

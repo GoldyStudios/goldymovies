@@ -22,6 +22,7 @@ import {
   Trash2,
   Minimize2,
   Disc3,
+  X,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -353,6 +354,30 @@ export function JellyfinPanel({
     }
   };
 
+  const handleRevealInFinder = async (id, filePath) => {
+    try {
+      const res = await api.revealInFinder(filePath);
+      if (res.opened) {
+        onNotify?.('Im Finder geöffnet');
+        return;
+      }
+      // Falls /Volumes/UHD noch nicht gemountet ist: versuche SMB-Verbindung zu öffnen + Pfad in Zwischenablage
+      if (res.smbPath) {
+        window.location.href = res.smbPath;
+      }
+      await navigator.clipboard.writeText(filePath).catch(() => {});
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+      onNotify?.(
+        res.mounted
+          ? 'SMB-Link geöffnet & Pfad kopiert'
+          : 'SMB-Mount angefragt & Pfad kopiert'
+      );
+    } catch {
+      handleCopyPath(id, filePath);
+    }
+  };
+
   const isMoviesFiltered =
     Boolean(query.trim()) || sizeFilter !== 'all' || qualityFilter !== 'all' || ownedOnly;
   const isSeriesFiltered = Boolean(seriesQuery.trim());
@@ -518,11 +543,24 @@ export function JellyfinPanel({
             <div className="search-box">
               <Search size={15} />
               <input
-                className="input search-input"
+                className={`input search-input ${query ? 'has-clear' : ''}`}
                 placeholder="Titel, Jahr oder Pfad suchen…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
+              {query ? (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => {
+                    setQuery('');
+                    runMovieSearch({ term: '' });
+                  }}
+                  aria-label="Suche leeren"
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
             </div>
 
             <div className="toolbar-right">
@@ -831,21 +869,24 @@ export function JellyfinPanel({
                                 {item.file.path}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleCopyPath(item.id, item.file.path)}
-                            >
-                              {copiedId === item.id ? (
-                                <>
-                                  <Check size={12} color="#34d399" /> Kopiert
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={12} /> Kopieren
-                                </>
-                              )}
-                            </button>
+                            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleRevealInFinder(item.id, item.file.path)}
+                                title="Im Finder anzeigen (oder SMB-Share öffnen)"
+                              >
+                                <FolderOpen size={12} /> Finder
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm btn-icon"
+                                onClick={() => handleCopyPath(item.id, item.file.path)}
+                                title="Pfad kopieren"
+                              >
+                                {copiedId === item.id ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                              </button>
+                            </div>
                           </div>
                         ) : null}
                       </div>
@@ -900,11 +941,24 @@ export function JellyfinPanel({
             <div className="search-box">
               <Search size={15} />
               <input
-                className="input search-input"
+                className={`input search-input ${seriesQuery ? 'has-clear' : ''}`}
                 placeholder="Serie oder Pfad suchen…"
                 value={seriesQuery}
                 onChange={(e) => setSeriesQuery(e.target.value)}
               />
+              {seriesQuery ? (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => {
+                    setSeriesQuery('');
+                    runSeriesSearch({ term: '' });
+                  }}
+                  aria-label="Suche leeren"
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
             </div>
 
             <div className="toolbar-right">
@@ -1034,21 +1088,24 @@ export function JellyfinPanel({
                                 {series.path}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleCopyPath(series.id, series.path)}
-                            >
-                              {copiedId === series.id ? (
-                                <>
-                                  <Check size={12} color="#34d399" /> Kopiert
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={12} /> Kopieren
-                                </>
-                              )}
-                            </button>
+                            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleRevealInFinder(series.id, series.path)}
+                                title="Im Finder anzeigen (oder SMB-Share öffnen)"
+                              >
+                                <FolderOpen size={12} /> Finder
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm btn-icon"
+                                onClick={() => handleCopyPath(series.id, series.path)}
+                                title="Pfad kopieren"
+                              >
+                                {copiedId === series.id ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                              </button>
+                            </div>
                           </div>
                         ) : null}
 
@@ -1236,21 +1293,24 @@ export function JellyfinPanel({
                                   {copy.file.path}
                                 </span>
                               </div>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => handleCopyPath(copy.id, copy.file.path)}
-                              >
-                                {copiedId === copy.id ? (
-                                  <>
-                                    <Check size={12} color="#34d399" /> Kopiert
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy size={12} /> Kopieren
-                                  </>
-                                )}
-                              </button>
+                              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => handleRevealInFinder(copy.id, copy.file.path)}
+                                  title="Im Finder anzeigen (oder SMB-Share öffnen)"
+                                >
+                                  <FolderOpen size={12} /> Finder
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm btn-icon"
+                                  onClick={() => handleCopyPath(copy.id, copy.file.path)}
+                                  title="Pfad kopieren"
+                                >
+                                  {copiedId === copy.id ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                                </button>
+                              </div>
                             </div>
                           ) : null}
                         </div>
@@ -1380,21 +1440,24 @@ export function JellyfinPanel({
                             {item.filePath}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
-                        >
-                          {copiedId === item.jellyfinId ? (
-                            <>
-                              <Check size={12} color="#34d399" /> Kopiert
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={12} /> Kopieren
-                            </>
-                          )}
-                        </button>
+                        <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleRevealInFinder(item.jellyfinId, item.filePath)}
+                            title="Im Finder anzeigen (oder SMB-Share öffnen)"
+                          >
+                            <FolderOpen size={12} /> Finder
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
+                            title="Pfad kopieren"
+                          >
+                            {copiedId === item.jellyfinId ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                   </div>
@@ -1521,21 +1584,24 @@ export function JellyfinPanel({
                             {item.filePath}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
-                        >
-                          {copiedId === item.jellyfinId ? (
-                            <>
-                              <Check size={12} color="#34d399" /> Kopiert
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={12} /> Kopieren
-                            </>
-                          )}
-                        </button>
+                        <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleRevealInFinder(item.jellyfinId, item.filePath)}
+                            title="Im Finder anzeigen (oder SMB-Share öffnen)"
+                          >
+                            <FolderOpen size={12} /> Finder
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            onClick={() => handleCopyPath(item.jellyfinId, item.filePath)}
+                            title="Pfad kopieren"
+                          >
+                            {copiedId === item.jellyfinId ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                   </div>

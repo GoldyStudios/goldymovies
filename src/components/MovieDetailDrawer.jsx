@@ -14,6 +14,8 @@ import {
   Search,
   Loader2,
   Image as ImageIcon,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -69,26 +71,59 @@ export function MovieDetailDrawer({
   const isBoxset =
     movie.edition === 'Boxset' || movie.format === 'Boxset' || (movie.boxsetItems?.length || 0) > 0;
 
+  const handleConvertToBoxset = async () => {
+    const updated = await api.convertToBoxset(movie.id);
+    onMovieUpdated?.(updated);
+    setShowAddBoxItem(true);
+  };
+
   const handleAddBoxItem = async (item) => {
     try {
-      let detail = item;
-      if (item.lookupId || item.tmdbId) {
-        try {
-          detail = await api.getImdbTitle(item.lookupId || `tmdb:${item.tmdbId}`);
-        } catch {
-          // keep search hit
-        }
+      // Wenn der Film schon in der Box ist: Klick entfernt ihn sofort
+      const existing = (movie.boxsetItems || []).find(
+        (b) =>
+          (item.imdbId && b.imdbId === item.imdbId) ||
+          (b.title?.toLowerCase() === item.title?.toLowerCase() && (b.year || null) === (item.year || null))
+      );
+      if (existing) {
+        const updated = await api.removeBoxsetItem(movie.id, existing.id);
+        onMovieUpdated?.(updated);
+        return;
       }
+
+      // Sofort ohne Warten auf extra Detail-Abruf speichern!
       const updated = await api.addBoxsetItem(movie.id, {
-        title: detail.title || item.title,
-        year: detail.year ?? item.year,
-        imdbId: detail.imdbId || item.imdbId || null,
-        posterUrl: detail.poster || item.poster || null,
+        title: item.title,
+        year: item.year ?? null,
+        imdbId: item.imdbId || null,
+        posterUrl: item.poster || null,
       });
       onMovieUpdated?.(updated);
-      setBoxQuery('');
-      setBoxResults([]);
-      setShowAddBoxItem(false);
+
+      // Falls TMDb-Treffer noch keine imdbId hat, im Hintergrund still anreichern
+      if (!item.imdbId && (item.lookupId || item.tmdbId)) {
+        api
+          .getImdbTitle(item.lookupId || `tmdb:${item.tmdbId}`)
+          .then(async (detail) => {
+            if (!detail?.imdbId) return;
+            const added = (updated.boxsetItems || []).find(
+              (b) =>
+                b.title?.toLowerCase() === (item.title || '').toLowerCase() &&
+                (b.year || null) === (item.year || null) &&
+                !b.imdbId
+            );
+            if (!added) return;
+            await api.removeBoxsetItem(movie.id, added.id);
+            const enriched = await api.addBoxsetItem(movie.id, {
+              title: detail.title || item.title,
+              year: detail.year ?? item.year,
+              imdbId: detail.imdbId,
+              posterUrl: detail.poster || item.poster || null,
+            });
+            onMovieUpdated?.(enriched);
+          })
+          .catch(() => {});
+      }
     } catch {
       // handled silently
     }
@@ -96,6 +131,19 @@ export function MovieDetailDrawer({
 
   const handleRemoveBoxItem = async (itemId) => {
     const updated = await api.removeBoxsetItem(movie.id, itemId);
+    onMovieUpdated?.(updated);
+  };
+
+  const handleMoveBoxItem = async (index, direction) => {
+    const items = [...(movie.boxsetItems || [])];
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= items.length) return;
+    const [moved] = items.splice(index, 1);
+    items.splice(targetIdx, 0, moved);
+    const updated = await api.reorderBoxsetItems(
+      movie.id,
+      items.map((it) => it.id)
+    );
     onMovieUpdated?.(updated);
   };
 
@@ -349,6 +397,17 @@ export function MovieDetailDrawer({
           >
             <Server size={14} />
           </button>
+
+          {!isBoxset ? (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleConvertToBoxset}
+              type="button"
+              title="Diesen Film zu einer Filmbox erweitern"
+            >
+              <Layers size={13} /> Zur Box
+            </button>
+          ) : null}
         </div>
 
         {isBoxset ? (
@@ -372,55 +431,71 @@ export function MovieDetailDrawer({
                 <div className="search-box" style={{ maxWidth: 'none' }}>
                   <Search size={14} />
                   <input
-                    className="input search-input"
+                    className={`input search-input ${boxQuery ? 'has-clear' : ''}`}
                     placeholder="Film in TMDb/IMDb suchen…"
                     value={boxQuery}
                     onChange={(e) => setBoxQuery(e.target.value)}
                     autoFocus
                   />
+                  {boxQuery ? (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      onClick={() => {
+                        setBoxQuery('');
+                        setBoxResults([]);
+                      }}
+                      aria-label="Suche leeren"
+                    >
+                      <X size={13} />
+                    </button>
+                  ) : null}
                 </div>
                 {boxSearching ? (
                   <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Loader2 size={12} className="spin" /> Suche…
                   </div>
                 ) : boxResults.length > 0 ? (
-                  <div className="imdb-results" style={{ maxHeight: 180 }}>
-                    {boxResults.map((res) => (
-                      <button
-                        key={res.lookupId || res.imdbId || res.tmdbId}
-                        type="button"
-                        className="imdb-item"
-                        onClick={() => handleAddBoxItem(res)}
-                      >
-                        <div className="imdb-thumb">
-                          {res.poster ? <img src={res.poster} alt={res.title} /> : <Film size={12} />}
-                        </div>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: 13, fontWeight: 600 }}>{res.title}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{res.year || '—'}</div>
-                        </div>
-                        <span className="badge badge-gold" style={{ fontSize: 10 }}>+ Rein</span>
-                      </button>
-                    ))}
+                  <div className="imdb-results" style={{ maxHeight: 190 }}>
+                    {boxResults.map((res) => {
+                      const alreadyIn = (movie.boxsetItems || []).some(
+                        (b) =>
+                          (res.imdbId && b.imdbId === res.imdbId) ||
+                          (b.title?.toLowerCase() === res.title?.toLowerCase() && (b.year || null) === (res.year || null))
+                      );
+                      return (
+                        <button
+                          key={res.lookupId || res.imdbId || res.tmdbId}
+                          type="button"
+                          className="imdb-item"
+                          style={alreadyIn ? { borderColor: 'rgba(52,211,153,0.45)', background: 'rgba(52,211,153,0.06)' } : undefined}
+                          onClick={() => handleAddBoxItem(res)}
+                        >
+                          <div className="imdb-thumb">
+                            {res.poster ? <img src={res.poster} alt={res.title} /> : <Film size={12} />}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{res.title}</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{res.year || '—'}</div>
+                          </div>
+                          <span
+                            className={`badge ${alreadyIn ? 'badge-green' : 'badge-gold'}`}
+                            style={{ fontSize: 10 }}
+                            title={alreadyIn ? 'Klicken zum Entfernen' : 'Zur Box hinzufügen'}
+                          >
+                            {alreadyIn ? '✓ ×' : '+ Rein'}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : null}
               </div>
             ) : null}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {(movie.boxsetItems || []).map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: '7px 9px',
-                    background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 9,
-                  }}
-                >
+              {(movie.boxsetItems || []).map((item, idx, arr) => (
+                <div key={item.id} className="box-item-row">
                   <div className="imdb-thumb" style={{ width: 28, height: 42 }}>
                     {item.posterUrl ? <img src={item.posterUrl} alt={item.title} /> : <Film size={12} />}
                   </div>
@@ -430,6 +505,28 @@ export function MovieDetailDrawer({
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{item.year || '—'}</div>
                   </div>
+                  {arr.length > 1 ? (
+                    <div className="box-reorder" aria-label="Reihenfolge ändern">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveBoxItem(idx, -1)}
+                        disabled={idx === 0}
+                        title="Nach oben"
+                        aria-label="Nach oben"
+                      >
+                        <ChevronUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveBoxItem(idx, 1)}
+                        disabled={idx === arr.length - 1}
+                        title="Nach unten"
+                        aria-label="Nach unten"
+                      >
+                        <ChevronDown size={12} />
+                      </button>
+                    </div>
+                  ) : null}
                   {item.imdbUrl ? (
                     <a href={item.imdbUrl} target="_blank" rel="noreferrer" className="btn btn-ghost" style={{ padding: 5 }} title="IMDb">
                       <ExternalLink size={12} />

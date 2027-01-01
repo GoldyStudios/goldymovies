@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { Router } from 'express';
 import { db, getEffectiveConfig } from '../db.js';
 import {
@@ -244,6 +247,57 @@ router.post('/shrink', (req, res) => {
   );
 
   res.status(201).json({ ok: true, jellyfinId });
+});
+
+// POST /api/jellyfin/reveal  -> versucht Pfad im macOS Finder zu öffnen (wenn /Volumes/UHD gemountet)
+// Liefert sonst die passende SMB-URL für den Finder zurück.
+router.post('/reveal', (req, res) => {
+  const rawPath = String(req.body?.path || '').trim();
+  if (!rawPath) {
+    return res.status(400).json({ error: 'Kein Pfad übergeben.' });
+  }
+
+  // Sicher auf /UHD/... normalisieren und Path-Traversal verbieten
+  const displayPath = formatDisplayPath(rawPath) || '';
+  if (!displayPath.startsWith('/UHD/') && displayPath !== '/UHD') {
+    return res.status(400).json({ error: 'Pfad liegt nicht unter /UHD/.' });
+  }
+  const normalized = path.posix.normalize(displayPath);
+  if (!normalized.startsWith('/UHD')) {
+    return res.status(400).json({ error: 'Ungültiger Pfad.' });
+  }
+
+  const effective = getEffectiveConfig();
+  let host = '192.168.99.199';
+  try {
+    if (effective.jellyfinUrl) host = new URL(effective.jellyfinUrl).hostname || host;
+  } catch {
+    // keep default host
+  }
+
+  const relative = normalized.replace(/^\/UHD\/?/, '');
+  const smbPath = `smb://${host}/UHD/${relative.split('/').map(encodeURIComponent).join('/')}`;
+  const smbShareRoot = `smb://${host}/UHD`;
+  const macPath = path.join('/Volumes/UHD', relative);
+
+  if (process.platform === 'darwin' && fs.existsSync(macPath)) {
+    execFile('open', ['-R', macPath], (err) => {
+      if (err) {
+        return res.json({ opened: false, mounted: true, smbPath, smbShareRoot, macPath, displayPath: normalized });
+      }
+      return res.json({ opened: true, mounted: true, smbPath, smbShareRoot, macPath, displayPath: normalized });
+    });
+    return;
+  }
+
+  res.json({
+    opened: false,
+    mounted: process.platform === 'darwin' && fs.existsSync('/Volumes/UHD'),
+    smbPath,
+    smbShareRoot,
+    macPath,
+    displayPath: normalized,
+  });
 });
 
 // DELETE /api/jellyfin/shrink/:jellyfinId
