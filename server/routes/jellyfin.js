@@ -267,13 +267,7 @@ router.post('/reveal', (req, res) => {
     return res.status(400).json({ error: 'Ungültiger Pfad.' });
   }
 
-  const effective = getEffectiveConfig();
-  let host = '192.168.99.199';
-  try {
-    if (effective.jellyfinUrl) host = new URL(effective.jellyfinUrl).hostname || host;
-  } catch {
-    // keep default host
-  }
+  const host = (process.env.SMB_HOST || '192.168.99.2').trim();
 
   const relative = normalized.replace(/^\/UHD\/?/, '');
   const smbPath = `smb://${host}/UHD/${relative.split('/').map(encodeURIComponent).join('/')}`;

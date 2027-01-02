@@ -10,7 +10,6 @@ import {
   List,
   Film,
   Check,
-  Sparkles,
   Layers,
   Download,
   ArrowUpCircle,
@@ -30,7 +29,6 @@ import { SystemModal } from './components/SystemModal.jsx';
 
 const FORMAT_FILTERS = [
   { key: 'all', label: 'Alle', Icon: null },
-  { key: '4K UHD', label: '4K UHD', Icon: Sparkles },
   { key: 'Boxset', label: 'Boxsets', Icon: Layers },
 ];
 
@@ -89,6 +87,7 @@ export default function App() {
   const [movies, setMovies] = useState([]);
   const [stats, setStats] = useState({
     collectionCount: 0,
+    totalMoviesCount: 0,
     wishlistCount: 0,
     uhdCount: 0,
     avgImdbRating: null,
@@ -463,18 +462,18 @@ export default function App() {
                     <Film size={19} />
                   </div>
                   <div className="kpi-content">
-                    <div className="kpi-value">{stats.collectionCount}</div>
-                    <div className="kpi-label">Filme & Boxen</div>
+                    <div className="kpi-value">{stats.totalMoviesCount || stats.collectionCount}</div>
+                    <div className="kpi-label">Filme gesamt</div>
                   </div>
                 </div>
 
                 <div className="kpi-card">
                   <div className="kpi-icon gold">
-                    <Sparkles size={19} />
+                    <Layers size={19} />
                   </div>
                   <div className="kpi-content">
-                    <div className="kpi-value">{stats.uhdCount}</div>
-                    <div className="kpi-label">4K Ultra HD</div>
+                    <div className="kpi-value">{stats.collectionCount}</div>
+                    <div className="kpi-label">Hüllen & Boxen</div>
                   </div>
                 </div>
               </section>

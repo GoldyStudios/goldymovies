@@ -131,8 +131,29 @@ router.get('/stats', (_req, res) => {
     )
     .get();
 
+  // Echte Gesamtzahl Filme in der Sammlung:
+  // Einzelfilme ohne boxset_items + alle Einzelfilme innerhalb der Boxsets
+  const standaloneCount =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM movies m
+         WHERE m.list_type = 'collection'
+           AND NOT EXISTS (SELECT 1 FROM boxset_items bi WHERE bi.boxset_id = m.id)`
+      )
+      .get()?.c || 0;
+
+  const boxsetInnerCount =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM boxset_items bi
+         JOIN movies m ON m.id = bi.boxset_id
+         WHERE m.list_type = 'collection'`
+      )
+      .get()?.c || 0;
+
   res.json({
     collectionCount: summary.collection_count || 0,
+    totalMoviesCount: standaloneCount + boxsetInnerCount,
     wishlistCount: summary.wishlist_count || 0,
     uhdCount: summary.uhd_count || 0,
     boxsetCount: summary.boxset_count || 0,

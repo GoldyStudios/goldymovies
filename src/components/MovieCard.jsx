@@ -52,10 +52,14 @@ export function MovieCard({ movie, onClick, onContextMenu }) {
         <div className="poster-scrim" />
 
         <div className="poster-badges">
-          <span className={`badge ${fmt.cls}`}>
-            <FormatIcon size={10} strokeWidth={2.3} />
-            {fmt.label}
-          </span>
+          {isBoxset ? (
+            <span className={`badge ${fmt.cls}`}>
+              <FormatIcon size={10} strokeWidth={2.3} />
+              {fmt.label}
+            </span>
+          ) : (
+            <span />
+          )}
           {movie.imdbRating ? (
             <span className="badge badge-dark">
               <Star size={10} fill="#eab308" color="#eab308" />
@@ -139,10 +143,14 @@ export function MovieRow({ movie, onClick, onContextMenu }) {
       </div>
 
       <div className="hide-mobile">
-        <span className={`badge ${fmt.cls}`}>
-          <FormatIcon size={10} strokeWidth={2.3} />
-          {fmt.label}
-        </span>
+        {isBoxset ? (
+          <span className={`badge ${fmt.cls}`}>
+            <FormatIcon size={10} strokeWidth={2.3} />
+            {fmt.label}
+          </span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
+        )}
       </div>
 
       <div className="hide-mobile" style={{ fontSize: '13px', color: 'var(--gold)', fontVariantNumeric: 'tabular-nums' }}>
